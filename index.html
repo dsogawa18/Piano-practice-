@@ -181,9 +181,10 @@ let db=null;
 function openDB(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open("piano-practice",1)}catch(e){rej(e);return}
   r.onupgradeneeded=()=>r.result.createObjectStore("songs",{keyPath:"id"});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 const tx=(mode,fn)=>new Promise((res,rej)=>{const t=db.transaction("songs",mode);const st=t.objectStore("songs");const out=fn(st);t.oncomplete=()=>res(out&&out.result);t.onerror=()=>rej(t.error)});
-const putSong=d=>tx("readwrite",st=>st.put(d));
-const getSong=id=>tx("readonly",st=>st.get(id));
-const allKeys=()=>tx("readonly",st=>st.getAll());
+const putSong=d=>{if(!db)return Promise.reject(new Error("保存場所が開けません"));return tx("readwrite",st=>st.put(d))};
+const MEM={};
+const getSong=async id=>{if(MEM[id])return MEM[id];try{return await tx("readonly",st=>st.get(id))}catch(e){return null}};
+const allKeys=async()=>{let a=[];try{a=db?await tx("readonly",st=>st.getAll()):[]}catch(e){}const ids=new Set(a.map(d=>d.id));for(const id in MEM)if(!ids.has(id))a.push(MEM[id]);return a};
 let LIST=[];
 async function refreshList(){
   const all=await allKeys();LIST=all.map(d=>({id:d.id,title:d.title})).sort((a,b)=>a.title.localeCompare(b.title,"ja"));
@@ -196,15 +197,21 @@ async function decrypt(pass,e){const base=await crypto.subtle.importKey("raw",ne
   const key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:b64(e.salt),iterations:150000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},key,b64(e.data))))}
 $("fetchsongs").onclick=async()=>{const pass=$("pass").value.trim().toLowerCase();const msg=$("addmsg");if(!pass){msg.textContent="合言葉を入れてください。";return}
-  msg.textContent="読み込んでいます…";let n=0,firstId=null;
-  try{const cat=await (await fetch("songs/catalog.json",{cache:"no-store"})).json();
-    for(const c of cat.songs){msg.textContent=`読み込んでいます…（${c.title}）`;
-      const e=await (await fetch("songs/"+c.file,{cache:"no-store"})).json();let j;
-      try{j=await decrypt(pass,e)}catch(err){msg.textContent="合言葉が違うようです。もう一度確かめてください。";return}
-      for(const s of j.songs){await putSong(s);n++;firstId=firstId||s.id}}}
-  catch(err){msg.textContent="読み込めませんでした。通信状態を確かめて、もう一度押してください。";return}
+  const err=(stage,e)=>{msg.textContent=`${stage}で止まりました（${(e&&(e.name||"")+" "+(e.message||e))||"不明"}）。この文をそのまま教えてください。`};
+  const get=async u=>{const r=await fetch(u+"?t="+Date.now());if(!r.ok)throw new Error("HTTP "+r.status+" "+r.url);return r.text()};
+  let n=0,firstId=null,saveErr=null,cat;
+  msg.textContent="曲の一覧を取りに行っています…";
+  try{cat=JSON.parse(await get("songs/catalog.json"))}catch(e){err("曲の一覧の取得",e);return}
+  for(const c of cat.songs){let e1,j;
+    msg.textContent=`曲データを取りに行っています…（${c.title}）`;
+    try{e1=JSON.parse(await get("songs/"+c.file))}catch(e){err(c.title+"の取得",e);return}
+    msg.textContent=`鍵を開けています…（${c.title}）`;
+    if(!window.crypto||!crypto.subtle){err("鍵を開ける準備",new Error("crypto.subtle が使えません"));return}
+    try{j=await decrypt(pass,e1)}catch(e){msg.textContent=e&&e.name==="OperationError"?"合言葉が違うようです。もう一度確かめてください。":"";if(!msg.textContent)err("鍵を開ける処理",e);return}
+    for(const s of j.songs){MEM[s.id]=s;try{await putSong(s)}catch(e){saveErr=e}n++;firstId=firstId||s.id}}
   try{localStorage.setItem("pp-pass",pass)}catch(e){}
-  await refreshList();$("addov").hidden=true;say(n+"曲を読み込みました。この端末の中に保存したので、次からは選ぶだけで使えます。");choose(firstId)};
+  await refreshList();$("addov").hidden=true;
+  say(saveErr?`${n}曲を読み込みました。ただ、この端末に保存できなかったので、ページを開き直したら読み込み直しが必要です（${saveErr.name||saveErr}）。`:n+"曲を読み込みました。この端末の中に保存したので、次からは選ぶだけで使えます。");choose(firstId)};
 $("file").onchange=async e=>{const files=[...e.target.files];e.target.value="";let n=0,firstId=null;
   for(const f of files){try{const j=JSON.parse(await f.text());const songs=j.format==="piano-practice-song"?j.songs:[];
       for(const s of songs){if(!s.id||!s.M||!s.N)continue;await putSong(s);n++;firstId=firstId||s.id}}catch(err){}}
@@ -491,7 +498,7 @@ window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 window.PP={noteOn:(p,t)=>noteOn(p,t??now()),state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,t:g.t,ps:g.notes.map(n=>n.p)}))};
 
 /* 起動 */
-(async()=>{try{db=await openDB();await refreshList()}catch(e){say("この端末に曲を保存できませんでした（プライベートブラウズでは使えません）。");return}
+(async()=>{try{db=await openDB()}catch(e){db=null}await refreshList();if(!db)say("この端末に曲を保存できないようです。曲は開くたびに読み込み直しになります。");
   const id=CFG.last&&LIST.find(s=>s.id===CFG.last)?CFG.last:LIST[0]&&LIST[0].id;choose(id)})();
 }
 </script>
