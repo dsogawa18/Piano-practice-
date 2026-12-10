@@ -91,7 +91,9 @@ aside h2{margin:0;font-size:17px}
   .bar{flex-wrap:nowrap;overflow-x:auto;padding:4px 10px;gap:6px}
   .bar>*{flex:none}
   button,select{min-height:38px;padding:0 10px;font-size:14px}
-  #song{font-size:15px}
+  #song{font-size:15px;max-width:190px}
+  #go{order:-1;min-width:0}
+  #midi{font-size:12px}
   #midi{margin-left:0}
   #kbb{margin-left:0!important}
   .lab{display:none}
@@ -186,7 +188,18 @@ window.addEventListener("error",e=>report((e.message||"")+" @"+(e.lineno||"")));
 window.addEventListener("unhandledrejection",e=>{const r=e.reason;report((r&&(r.name+" "+r.message))||String(r))});
 const SHARP=["ド","ド♯","レ","レ♯","ミ","ファ","ファ♯","ソ","ソ♯","ラ","ラ♯","シ"];
 const FLAT=["ド","レ♭","レ","ミ♭","ミ","ファ","ソ♭","ソ","ラ♭","ラ","シ♭","シ"];
-const nm=p=>(S&&S.flats?FLAT:SHARP)[((p%12)+12)%12];
+let FLATM=[];
+const nm=(p,m)=>((m!=null&&FLATM[m]!=null)?FLATM[m]:(S&&S.flats))?FLAT[((p%12)+12)%12]:SHARP[((p%12)+12)%12];
+/* 小節ごとに、まわりの音から調を推定して ♯系／♭系 を決める（音名の表示だけに使う） */
+const KMAJ=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],KMIN=[6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+const FLATKEY=new Set([5,10,3,8,1,6]);
+function keySides(){const n=S.M.length,H=[];for(let m=0;m<n;m++){const h=new Array(12).fill(0);for(const x of S.N[m])h[x[2]%12]+=x[1];H.push(h)}
+  const corr=(h,prof,t)=>{let mh=0,mp=0;for(let i=0;i<12;i++){mh+=h[i];mp+=prof[i]}mh/=12;mp/=12;let a=0,b=0,c=0;for(let i=0;i<12;i++){const x=h[(i+t)%12]-mh,y=prof[i]-mp;a+=x*y;b+=x*x;c+=y*y}return b&&c?a/Math.sqrt(b*c):0};
+  const out=[];for(let m=0;m<n;m++){const h=new Array(12).fill(0);for(let k=Math.max(0,m-3);k<=Math.min(n-1,m+3);k++)for(let i=0;i<12;i++)h[i]+=H[k][i];
+    let best=-2,maj=0;for(let t=0;t<12;t++){const a=corr(h,KMAJ,t);if(a>best){best=a;maj=t}const b=corr(h,KMIN,t);if(b>best){best=b;maj=(t+3)%12}}
+    out.push(FLATKEY.has(maj))}
+  for(let m=1;m<n-1;m++)if(out[m-1]===out[m+1]&&out[m]!==out[m-1])out[m]=out[m-1];
+  return out}
 const HN={R:"右手",L:"左手"};
 
 /* ---------- 設定 ---------- */
@@ -253,7 +266,7 @@ async function choose(id){
   stopAll();
   const d=id&&await getSong(id);
   if(!d){showWelcome();return}
-  S=d;N=S.M.length;CFG.last=id;saveCfg();$("song").value=id;
+  S=d;N=S.M.length;try{FLATM=keySides()}catch(e){FLATM=[]}CFG.last=id;saveCfg();$("song").value=id;
   urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
   const imgURL={};for(const [src] of S.pages){const u=S.images&&S.images[src];if(u)imgURL[src]=u}
   /* 段（システム）ごとに分ける */
@@ -374,7 +387,7 @@ function followNote(p,t){
   if(pend){hit(gi,pend,t);return}
   if(g.notes.some(n=>n.p===p)||(gi>0&&G[gi-1].notes.some(n=>n.p===p)))return; /* 弾き直しは気にしない */
   for(let k=1;k<=3&&gi+k<G.length;k++){const h=G[gi+k].notes.find(n=>n.p===p&&n.st===0);
-    if(h){for(let j=gi;j<gi+k;j++)for(const n of G[j].notes)if(n.st===0){n.st=2;R(phraseOf(G[j].si)).miss.push({g:G[j],n});addMark(G[j].m,G[j].x,"miss",nm(n.p)+" 抜け",phraseOf(G[j].si))}
+    if(h){for(let j=gi;j<gi+k;j++)for(const n of G[j].notes)if(n.st===0){n.st=2;R(phraseOf(G[j].si)).miss.push({g:G[j],n});addMark(G[j].m,G[j].x,"miss",nm(n.p,G[j].m)+" 抜け",phraseOf(G[j].si))}
       gi=gi+k;checkPhrase();hit(gi,h,t);return}}
   wrongNote(g,p);
 }
@@ -388,7 +401,7 @@ function hit(i,n,t){n.st=1;const g=G[i];if(g.first==null)g.first=t;
     checkPhrase();setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m))}}
 function checkPhrase(){const ph=phraseOf(G[Math.min(gi,G.length-1)].si);if(ph!==curPh){emit(curPh);curPh=ph;clearPh(ph)}}
 function wrongNote(g,p){let best=g.notes[0];for(const n of g.notes)if(Math.abs(n.p-p)<Math.abs(best.p-p))best=n;
-  R(phraseOf(g.si)).wrong.push({g,p,exp:best});addMark(g.m,g.x,"wrong",nm(p),phraseOf(g.si))}
+  R(phraseOf(g.si)).wrong.push({g,p,exp:best});addMark(g.m,g.x,"wrong",nm(p,g.m),phraseOf(g.si))}
 function finishPass(){emit(curPh);
   if(CFG.rep&&practicing){pass++;$("rep").textContent=`反復 ON・${pass}回目`;
     setTimeout(()=>{if(practicing)resetPass(0)},mode==="tempo"?600:300)}
@@ -408,7 +421,7 @@ function tempoNote(p,t){
   if(gg&&gd<spbAt(gg.m)&&!gg.notes.some(n=>n.p===p))wrongNote(gg,p)}
 function tick(){if(!practicing||waiting)return;
   const st=now()-t0,w=win();
-  while(gi<G.length&&G[gi].t+w<st){const g=G[gi];if(!g.skip)for(const n of g.notes)if(n.st===0){n.st=2;R(phraseOf(g.si)).miss.push({g,n});addMark(g.m,g.x,"miss",nm(n.p)+" 抜け",phraseOf(g.si))}
+  while(gi<G.length&&G[gi].t+w<st){const g=G[gi];if(!g.skip)for(const n of g.notes)if(n.st===0){n.st=2;R(phraseOf(g.si)).miss.push({g,n});addMark(g.m,g.x,"miss",nm(n.p,g.m)+" 抜け",phraseOf(g.si))}
     gi++;checkPhrase()}
   if(st>total+w){finishPass();return}
   let si=0;while(si<seq.length-1&&st>=segT[si+1])si++;
@@ -419,9 +432,9 @@ function tick(){if(!practicing||waiting)return;
 function where(g){const b=Math.floor(g.beat+1e-6)+1,f=g.beat-Math.floor(g.beat+1e-6);return `${g.m+1}小節${b}拍目${f>0.4&&f<0.6?"の裏":""}`}
 function emit(ph){const r=recs[ph];if(!r)return;const L=[];
   for(const w of r.wrong){const same=((w.p-w.exp.p)%12+12)%12===0;
-    L.push(`<b class="r">${HN[w.exp.hand]}</b> ${where(w.g)}：${nm(w.exp.p)} のところで ${same?"オクターブ違いの ":""}${nm(w.p)}`)}
+    L.push(`<b class="r">${HN[w.exp.hand]}</b> ${where(w.g)}：${nm(w.exp.p,w.g.m)} のところで ${same?"オクターブ違いの ":""}${nm(w.p,w.g.m)}`)}
   const seen=new Set();
-  for(const x of r.miss){const k=x.g.m+":"+x.n.p;if(seen.has(k))continue;seen.add(k);L.push(`<b class="r">${HN[x.n.hand]}</b> ${where(x.g)}の ${nm(x.n.p)} が抜けました`)}
+  for(const x of r.miss){const k=x.g.m+":"+x.n.p;if(seen.has(k))continue;seen.add(k);L.push(`<b class="r">${HN[x.n.hand]}</b> ${where(x.g)}の ${nm(x.n.p,x.g.m)} が抜けました`)}
   for(const s of r.stop)L.push(`<b>止まり</b> ${where(s.g)}の前で${s.gap.toFixed(1)}秒止まりました`);
   const bpm=Math.round(60/spbAt(seq[ph*plen]));
   if(mode==="follow"&&r.gtimes.length>=4){let e=0,a=0;for(const [x,y] of r.gtimes){if(y>Math.max(1.2,3*x))continue;e+=x;a+=y}
@@ -525,7 +538,7 @@ $("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=
 $("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
 window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 setTimeout(()=>{try{initMIDI()}catch(e){}},300);
-window.PP={noteOn:(p,t)=>noteOn(p,t??now()),state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,t:g.t,ps:g.notes.map(n=>n.p)}))};
+window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,t:g.t,ps:g.notes.map(n=>n.p)}))};
 
 /* 起動 */
 (async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();await refreshList();
