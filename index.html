@@ -438,8 +438,12 @@ function midiStatus(){const ins=[];try{access&&access.inputs.forEach(i=>{if(i.st
   ins.forEach(i=>i.onmidimessage=onMidi)}
 function onMidi(ev){const d=ev.data;if(!d||d.length<3)return;const s=d[0]&0xf0;
   if(s===0x90&&d[2]>0){const ts=ev.timeStamp>0?ev.timeStamp/1000:now();noteOn(d[1],Math.min(ts,now()))}}
-if(navigator.requestMIDIAccess)navigator.requestMIDIAccess({sysex:false}).then(a=>{access=a;midiStatus();a.onstatechange=midiStatus}).catch(()=>{$("midit").textContent="MIDIが許可されませんでした"});
-else $("midit").textContent="このブラウザはMIDI非対応（画面の鍵盤で試せます）";
+let midiTry=0;
+function initMIDI(){
+  if(!navigator.requestMIDIAccess){if(++midiTry<10){setTimeout(initMIDI,800);return}$("midit").textContent="このブラウザはMIDI非対応（画面の鍵盤で試せます）";return}
+  let r;try{r=navigator.requestMIDIAccess({sysex:false})}catch(e){r=null}
+  if(!r||typeof r.then!=="function"){if(++midiTry<10){setTimeout(initMIDI,800);return}$("midit").textContent="MIDIを準備できませんでした";return}
+  try{r.then(a=>{access=a;midiStatus();try{a.onstatechange=midiStatus}catch(e){}setInterval(midiStatus,3000)},()=>{$("midit").textContent="MIDIが許可されませんでした"})}catch(e){$("midit").textContent="MIDIを準備できませんでした"}}
 
 /* ---------- 音源 ---------- */
 const SAMP=[];for(let o=1;o<=7;o++)for(const [n,pc] of [["C",0],["Ds",3],["Fs",6],["A",9]])SAMP.push([n+o,12*(o+1)+pc]);
@@ -503,6 +507,7 @@ $("keys").addEventListener("pointerdown",async e=>{const p=+e.target.dataset.p;i
 $("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=>{kbase=Math.min(96,kbase+12);drawKeys()};
 $("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
 window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
+setTimeout(()=>{try{initMIDI()}catch(e){}},300);
 window.PP={noteOn:(p,t)=>noteOn(p,t??now()),state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,t:g.t,ps:g.notes.map(n=>n.p)}))};
 
 /* 起動 */
