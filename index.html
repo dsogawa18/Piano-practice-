@@ -153,6 +153,7 @@ aside h2{margin:0;font-size:17px}
       <button class="tg" id="keyops" aria-pressed="true" aria-label="鍵盤の端で操作する"></button>
     </div>
     <div id="maprows" style="display:flex;flex-direction:column;gap:8px"></div>
+    <p class="credit" id="uainfo"></p>
     <p class="credit">ピアノの音：Salamander Grand Piano（Alexander Holm, CC BY 3.0）</p>
     <button class="pri" id="setclose">閉じる</button>
   </div>
@@ -164,6 +165,9 @@ const $=id=>document.getElementById(id);
 const SVGNS="http://www.w3.org/2000/svg";
 const svg=(tag,attrs,parent)=>{const e=document.createElementNS(SVGNS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e};
 const statusEl=$("status");const say=t=>{statusEl.textContent=t};
+const report=(m)=>{statusEl.textContent="不具合が起きました："+m+"（この文をそのまま教えてください）"};
+window.addEventListener("error",e=>report((e.message||"")+" @"+(e.lineno||"")));
+window.addEventListener("unhandledrejection",e=>{const r=e.reason;report((r&&(r.name+" "+r.message))||String(r))});
 const SHARP=["ド","ド♯","レ","レ♯","ミ","ファ","ファ♯","ソ","ソ♯","ラ","ラ♯","シ"];
 const FLAT=["ド","レ♭","レ","ミ♭","ミ","ファ","ソ♭","ソ","ラ♭","ラ","シ♭","シ"];
 const nm=p=>(S&&S.flats?FLAT:SHARP)[((p%12)+12)%12];
@@ -196,7 +200,8 @@ const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function decrypt(pass,e){const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(pass),"PBKDF2",false,["deriveKey"]);
   const key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:b64(e.salt),iterations:150000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},key,b64(e.data))))}
-$("fetchsongs").onclick=async()=>{const pass=$("pass").value.trim().toLowerCase();const msg=$("addmsg");if(!pass){msg.textContent="合言葉を入れてください。";return}
+$("fetchsongs").onclick=()=>loadSite($("pass").value.trim().toLowerCase(),$("addmsg"),false);
+async function loadSite(pass,msg,auto){if(!pass){msg.textContent="合言葉を入れてください。";return}
   const err=(stage,e)=>{msg.textContent=`${stage}で止まりました（${(e&&(e.name||"")+" "+(e.message||e))||"不明"}）。この文をそのまま教えてください。`};
   const get=async u=>{const r=await fetch(u+"?t="+Date.now());if(!r.ok)throw new Error("HTTP "+r.status+" "+r.url);return r.text()};
   let n=0,firstId=null,saveErr=null,cat;
@@ -211,7 +216,8 @@ $("fetchsongs").onclick=async()=>{const pass=$("pass").value.trim().toLowerCase(
     for(const s of j.songs){MEM[s.id]=s;try{await putSong(s)}catch(e){saveErr=e}n++;firstId=firstId||s.id}}
   try{localStorage.setItem("pp-pass",pass)}catch(e){}
   await refreshList();$("addov").hidden=true;
-  say(saveErr?`${n}曲を読み込みました。ただ、この端末に保存できなかったので、ページを開き直したら読み込み直しが必要です（${saveErr.name||saveErr}）。`:n+"曲を読み込みました。この端末の中に保存したので、次からは選ぶだけで使えます。");choose(firstId)};
+  say(auto?"合言葉で曲を読み込みました。":saveErr?`${n}曲を読み込みました。この端末には保存できないため、ページを開くたびに合言葉で自動的に読み込み直します。`:n+"曲を読み込みました。この端末の中に保存したので、次からは選ぶだけで使えます。");
+  try{await choose(auto&&CFG.last&&MEM[CFG.last]?CFG.last:firstId)}catch(e){report("楽譜の表示 "+(e&&(e.name+" "+e.message)))}}
 $("file").onchange=async e=>{const files=[...e.target.files];e.target.value="";let n=0,firstId=null;
   for(const f of files){try{const j=JSON.parse(await f.text());const songs=j.format==="piano-practice-song"?j.songs:[];
       for(const s of songs){if(!s.id||!s.M||!s.N)continue;await putSong(s);n++;firstId=firstId||s.id}}catch(err){}}
@@ -232,7 +238,7 @@ async function choose(id){
   if(!d){showWelcome();return}
   S=d;N=S.M.length;CFG.last=id;saveCfg();$("song").value=id;
   urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
-  const imgURL={};for(const [src] of S.pages){const u=S.images&&S.images[src];if(u){imgURL[src]=dataURLtoURL(u);urls.push(imgURL[src])}}
+  const imgURL={};for(const [src] of S.pages){const u=S.images&&S.images[src];if(u)imgURL[src]=u}
   /* 段（システム）ごとに分ける */
   ROWS=[];rowOf=[];
   S.M.forEach((M,i)=>{let r=ROWS.find(r=>Math.abs(r.y0-M[2])<8&&Math.abs(r.y1-M[3])<8);
@@ -242,11 +248,11 @@ async function choose(id){
   rowEls=[];rects=[];markG=[];
   ROWS.forEach((r,k)=>{const top=r.y0-PADT,h=r.y1-r.y0+PADT+PADB;
     const el=svg("svg",{class:"row",viewBox:`0 ${top} ${S.W} ${h}`,"aria-label":`${r.ms[0]+1}小節からの段`},paper);
-    for(const [src,py,ph] of S.pages){if(py+ph<top||py>top+h)continue;svg("image",{href:imgURL[src]||"",x:0,y:py,width:S.W,height:ph,preserveAspectRatio:"none"},el)}
+    for(const [src,py,ph] of S.pages){if(py+ph<top||py>top+h)continue;const im=svg("image",{x:0,y:py,width:S.W,height:ph,preserveAspectRatio:"none"},el);const hu=imgURL[src]||"";im.setAttribute("href",hu);im.setAttributeNS("http://www.w3.org/1999/xlink","xlink:href",hu)}
     for(const m of r.ms){const M=S.M[m];const rc=svg("rect",{class:"m","data-m":m+1,x:M[0],y:M[2],width:M[1]-M[0],height:M[3]-M[2]},el);rects[m]=rc;
       svg("text",{x:M[0]+6,y:M[2]-34,class:"tag",fill:"#8a8a8a"},el).textContent=m+1}
-    markG[k]=svg("g",{class:"mk"},el);rowEls.push(el)});
-  const sc=$("score");sc.textContent="";sc.appendChild(paper);
+    el.dataset.h=h;el.setAttribute("width","100%");markG[k]=svg("g",{class:"mk"},el);rowEls.push(el)});
+  const sc=$("score");sc.textContent="";sc.appendChild(paper);sizeRows();
   for(const s of [$("from"),$("to")]){s.length=0;for(let i=1;i<=N;i++)s.add(new Option(i,i))}
   cursor=svg("line",{class:"cur",x1:0,x2:0,y1:0,y2:0,visibility:"hidden"});
   nextTag=svg("text",{class:"tag",fill:"#1d1d1f"});nowTag=svg("text",{class:"tag",fill:"#e0362b"});
@@ -257,6 +263,8 @@ async function choose(id){
 function showWelcome(){S=null;N=0;const sc=$("score");sc.innerHTML=`<div class="welcome"><h2>曲データを読み込んでください</h2>
 <p>楽譜は公開せず、合言葉で鍵をかけてあります。下のボタンから合言葉を入れて読み込んでください。読み込んだ曲はこの端末の中に保存されます。</p>
 <button class="pri" id="add2">曲を読み込む</button></div>`;$("add2").onclick=openAdd;say("曲データがまだありません。")}
+function sizeRows(){if(!S)return;const w=(rowEls[0]&&rowEls[0].parentNode.clientWidth)||0;if(!w)return;for(const el of rowEls)el.style.height=(w*(+el.dataset.h)/S.W)+"px"}
+window.addEventListener("resize",()=>{sizeRows()});
 let tapState=0;
 $("score").addEventListener("click",e=>{const m=+(e.target.dataset&&e.target.dataset.m);if(!m||!S)return;
   if(practicing||demoOn)stopAll();
@@ -424,7 +432,7 @@ function doAct(a){
   const idx=G.findIndex(g=>rowOf[g.m]===target);if(idx<0){say(a==="prev"?"これより前の段は区間に入っていません。":"これより後の段は区間に入っていません。");return}
   emit(curPh);resetPass(idx)}
 let access=null;
-function midiStatus(){const ins=access?[...access.inputs.values()].filter(i=>i.state!=="disconnected"):[];
+function midiStatus(){const ins=[];try{access&&access.inputs.forEach(i=>{if(i.state!=="disconnected")ins.push(i)})}catch(e){}
   const real=ins.filter(i=>!/^Session\s*\d/i.test(i.name||""));
   $("midi").classList.toggle("on",real.length>0);$("midit").textContent=real.length?real.map(i=>i.name).join("、")+" 接続中":"ピアノ未接続";
   ins.forEach(i=>i.onmidimessage=onMidi)}
@@ -477,7 +485,7 @@ function drawSet(){$("keyops").setAttribute("aria-pressed",CFG.keyOps);const box
   for(const [p,k,w] of KEYS){const r=document.createElement("div");r.className="srow";
     r.innerHTML=`<span class="k">${k}</span><span class="w">${w}</span>`;const s=document.createElement("select");s.setAttribute("aria-label",k+"の操作");
     for(const [v,t] of ACTS)s.add(new Option(t,v));s.value=CFG.map[p]||"none";s.disabled=!CFG.keyOps;s.onchange=()=>{CFG.map[p]=s.value;saveCfg()};r.appendChild(s);box.appendChild(r)}}
-$("setb").onclick=()=>{drawSet();$("setov").hidden=false};
+$("setb").onclick=()=>{drawSet();$("uainfo").textContent="端末情報："+navigator.userAgent+(db?"":"（保存場所なし）");$("setov").hidden=false};
 $("setclose").onclick=()=>{$("setov").hidden=true};
 $("setov").onclick=e=>{if(e.target===$("setov"))$("setov").hidden=true};
 $("keyops").onclick=()=>{CFG.keyOps=!CFG.keyOps;saveCfg();drawSet()};
@@ -498,8 +506,9 @@ window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 window.PP={noteOn:(p,t)=>noteOn(p,t??now()),state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,t:g.t,ps:g.notes.map(n=>n.p)}))};
 
 /* 起動 */
-(async()=>{try{db=await openDB()}catch(e){db=null}await refreshList();if(!db)say("この端末に曲を保存できないようです。曲は開くたびに読み込み直しになります。");
-  const id=CFG.last&&LIST.find(s=>s.id===CFG.last)?CFG.last:LIST[0]&&LIST[0].id;choose(id)})();
+(async()=>{try{db=await openDB()}catch(e){db=null}await refreshList();
+  if(!LIST.length){let pw="";try{pw=localStorage.getItem("pp-pass")||""}catch(e){}if(pw){say("合言葉で曲を読み込んでいます…");await loadSite(pw,statusEl,true);return}}
+  const id=CFG.last&&LIST.find(s=>s.id===CFG.last)?CFG.last:LIST[0]&&LIST[0].id;choose(id).catch(e=>report("楽譜の表示 "+(e&&(e.name+" "+e.message))))})();
 }
 </script>
 </body>
