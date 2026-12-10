@@ -87,6 +87,22 @@ aside h2{margin:0;font-size:17px}
   #score{padding-bottom:20vh}
 }
 @media (max-width:600px){.lab{display:none}.bar{padding:6px 10px;gap:6px}#song{max-width:40vw}}
+@media (max-height:520px) and (orientation:landscape){
+  .bar{flex-wrap:nowrap;overflow-x:auto;padding:4px 10px;gap:6px}
+  .bar>*{flex:none}
+  button,select{min-height:38px;padding:0 10px;font-size:14px}
+  #song{font-size:15px}
+  #midi{margin-left:0}
+  #kbb{margin-left:0!important}
+  .lab{display:none}
+  .status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;padding:2px 12px}
+  .main{flex-direction:row}
+  aside{width:220px;max-height:none;flex-direction:column;overflow-y:auto;overflow-x:hidden;padding:8px}
+  aside h2{display:block;font-size:14px}
+  .card{flex:none;padding:8px 10px}.card p{font-size:13px}
+  #score{padding:6px 8px 50vh}
+  #keys{height:80px}
+}
 @media (prefers-reduced-motion:reduce){.row{transition:none}}
 </style>
 </head>
@@ -187,8 +203,15 @@ function openDB(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open("pia
 const tx=(mode,fn)=>new Promise((res,rej)=>{const t=db.transaction("songs",mode);const st=t.objectStore("songs");const out=fn(st);t.oncomplete=()=>res(out&&out.result);t.onerror=()=>rej(t.error)});
 const putSong=d=>{if(!db)return Promise.reject(new Error("保存場所が開けません"));return tx("readwrite",st=>st.put(d))};
 const MEM={};
-const getSong=async id=>{if(MEM[id])return MEM[id];try{return await tx("readonly",st=>st.get(id))}catch(e){return null}};
-const allKeys=async()=>{let a=[];try{a=db?await tx("readonly",st=>st.getAll()):[]}catch(e){}const ids=new Set(a.map(d=>d.id));for(const id in MEM)if(!ids.has(id))a.push(MEM[id]);return a};
+let CAT={},PASS="";try{PASS=localStorage.getItem("pp-pass")||""}catch(e){}
+const getTxt=async u=>{const r=await fetch(u+"?t="+Date.now());if(!r.ok)throw new Error("HTTP "+r.status+" "+r.url);return r.text()};
+async function loadCatalog(){try{const c=JSON.parse(await getTxt("songs/catalog.json"));CAT={};for(const x of c.songs)CAT[x.id]=x}catch(e){}}
+async function fetchSong(id,pass){const c=CAT[id];const e1=JSON.parse(await getTxt("songs/"+c.file));const j=await decrypt(pass,e1);
+  for(const s of j.songs){MEM[s.id]=s;try{await putSong(s)}catch(e){}}return MEM[id]}
+const getSong=async id=>{if(MEM[id])return MEM[id];try{const d=db&&await tx("readonly",st=>st.get(id));if(d)return d}catch(e){}
+  if(CAT[id]&&PASS){say(`${CAT[id].title}を読み込んでいます…`);try{return await fetchSong(id,PASS)}catch(e){report(CAT[id].title+"の読み込み "+(e&&(e.name+" "+e.message)));return null}}
+  return null};
+const allKeys=async()=>{let a=[];try{a=db?await tx("readonly",st=>st.getAll()):[]}catch(e){}const ids=new Set(a.map(d=>d.id));for(const id in MEM)if(!ids.has(id)){a.push(MEM[id]);ids.add(id)}if(PASS)for(const id in CAT)if(!ids.has(id))a.push({id,title:CAT[id].title});return a};
 let LIST=[];
 async function refreshList(){
   const all=await allKeys();LIST=all.map(d=>({id:d.id,title:d.title})).sort((a,b)=>a.title.localeCompare(b.title,"ja"));
@@ -200,24 +223,18 @@ const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function decrypt(pass,e){const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(pass),"PBKDF2",false,["deriveKey"]);
   const key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:b64(e.salt),iterations:150000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},key,b64(e.data))))}
-$("fetchsongs").onclick=()=>loadSite($("pass").value.trim().toLowerCase(),$("addmsg"),false);
-async function loadSite(pass,msg,auto){if(!pass){msg.textContent="合言葉を入れてください。";return}
+$("fetchsongs").onclick=()=>loadSite($("pass").value.trim().toLowerCase(),$("addmsg"));
+async function loadSite(pass,msg){if(!pass){msg.textContent="合言葉を入れてください。";return}
   const err=(stage,e)=>{msg.textContent=`${stage}で止まりました（${(e&&(e.name||"")+" "+(e.message||e))||"不明"}）。この文をそのまま教えてください。`};
-  const get=async u=>{const r=await fetch(u+"?t="+Date.now());if(!r.ok)throw new Error("HTTP "+r.status+" "+r.url);return r.text()};
-  let n=0,firstId=null,saveErr=null,cat;
-  msg.textContent="曲の一覧を取りに行っています…";
-  try{cat=JSON.parse(await get("songs/catalog.json"))}catch(e){err("曲の一覧の取得",e);return}
-  for(const c of cat.songs){let e1,j;
-    msg.textContent=`曲データを取りに行っています…（${c.title}）`;
-    try{e1=JSON.parse(await get("songs/"+c.file))}catch(e){err(c.title+"の取得",e);return}
-    msg.textContent=`鍵を開けています…（${c.title}）`;
-    if(!window.crypto||!crypto.subtle){err("鍵を開ける準備",new Error("crypto.subtle が使えません"));return}
-    try{j=await decrypt(pass,e1)}catch(e){msg.textContent=e&&e.name==="OperationError"?"合言葉が違うようです。もう一度確かめてください。":"";if(!msg.textContent)err("鍵を開ける処理",e);return}
-    for(const s of j.songs){MEM[s.id]=s;try{await putSong(s)}catch(e){saveErr=e}n++;firstId=firstId||s.id}}
-  try{localStorage.setItem("pp-pass",pass)}catch(e){}
+  msg.textContent="曲の一覧を取りに行っています…";await loadCatalog();
+  const ids=Object.keys(CAT);if(!ids.length){err("曲の一覧の取得",new Error("一覧が空です"));return}
+  if(!window.crypto||!crypto.subtle){err("鍵を開ける準備",new Error("crypto.subtle が使えません"));return}
+  const first=CAT.happiness?"happiness":ids[0];msg.textContent="合言葉を確かめています…";
+  try{await fetchSong(first,pass)}catch(e){msg.textContent=e&&e.name==="OperationError"?"合言葉が違うようです。もう一度確かめてください。":"";if(!msg.textContent)err("鍵を開ける処理",e);return}
+  PASS=pass;try{localStorage.setItem("pp-pass",pass)}catch(e){}
   await refreshList();$("addov").hidden=true;
-  say(auto?"合言葉で曲を読み込みました。":saveErr?`${n}曲を読み込みました。この端末には保存できないため、ページを開くたびに合言葉で自動的に読み込み直します。`:n+"曲を読み込みました。この端末の中に保存したので、次からは選ぶだけで使えます。");
-  try{await choose(auto&&CFG.last&&MEM[CFG.last]?CFG.last:firstId)}catch(e){report("楽譜の表示 "+(e&&(e.name+" "+e.message)))}}
+  say(`${ids.length}曲が使えるようになりました。上の曲名から選ぶと、その曲を読み込みます。`);
+  try{await choose(first)}catch(e){report("楽譜の表示 "+(e&&(e.name+" "+e.message)))}}
 $("file").onchange=async e=>{const files=[...e.target.files];e.target.value="";let n=0,firstId=null;
   for(const f of files){try{const j=JSON.parse(await f.text());const songs=j.format==="piano-practice-song"?j.songs:[];
       for(const s of songs){if(!s.id||!s.M||!s.N)continue;await putSong(s);n++;firstId=firstId||s.id}}catch(err){}}
@@ -511,8 +528,7 @@ setTimeout(()=>{try{initMIDI()}catch(e){}},300);
 window.PP={noteOn:(p,t)=>noteOn(p,t??now()),state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,t:g.t,ps:g.notes.map(n=>n.p)}))};
 
 /* 起動 */
-(async()=>{try{db=await openDB()}catch(e){db=null}await refreshList();
-  if(!LIST.length){let pw="";try{pw=localStorage.getItem("pp-pass")||""}catch(e){}if(pw){say("合言葉で曲を読み込んでいます…");await loadSite(pw,statusEl,true);return}}
+(async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();await refreshList();
   const id=CFG.last&&LIST.find(s=>s.id===CFG.last)?CFG.last:LIST[0]&&LIST[0].id;choose(id).catch(e=>report("楽譜の表示 "+(e&&(e.name+" "+e.message))))})();
 }
 </script>
