@@ -87,6 +87,22 @@ aside h2{margin:0;font-size:17px}
   #score{padding-bottom:20vh}
 }
 @media (max-width:600px){.lab{display:none}.bar{padding:6px 10px;gap:6px}#song{max-width:40vw}}
+@media (max-height:520px) and (orientation:landscape){
+  .bar{flex-wrap:nowrap;overflow-x:auto;padding:4px 10px;gap:6px}
+  .bar>*{flex:none}
+  button,select{min-height:38px;padding:0 10px;font-size:14px}
+  #song{font-size:15px}
+  #midi{margin-left:0}
+  #kbb{margin-left:0!important}
+  .lab{display:none}
+  .status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;padding:2px 12px}
+  .main{flex-direction:row}
+  aside{width:220px;max-height:none;flex-direction:column;overflow-y:auto;overflow-x:hidden;padding:8px}
+  aside h2{display:block;font-size:14px}
+  .card{flex:none;padding:8px 10px}.card p{font-size:13px}
+  #score{padding:6px 8px 50vh}
+  #keys{height:80px}
+}
 @media (prefers-reduced-motion:reduce){.row{transition:none}}
 </style>
 </head>
