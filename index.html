@@ -1,4 +1,470 @@
 <!DOCTYPE html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ピアノ練習</title>
-<style>body{margin:0;font:17px/1.6 system-ui,sans-serif;background:#f4f3ef;color:#1d1d1f;padding:24px}a{color:#e0362b;font-weight:700}</style></head>
-<body><h1>ピアノ練習</h1><ul><li><a href="midi-test/">ピアノ接続テスト</a></li></ul></body></html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ピアノ練習</title>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* 譜面台に置く練習画面。紙の白と墨、選んだ区間は黄色の蛍光ペン、いま弾いている所と指摘は赤鉛筆。 */
+:root{--bg:#f4f3ef;--ink:#1d1d1f;--sub:#5d5d62;--bar:#fff;--line:#d9d7d0;--red:#e0362b;--hl:rgba(255,226,60,.45)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Zen Kaku Gothic New",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button,select{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
+select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:16px}
+.bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 14px;background:var(--bar)}
+.top{border-bottom:1px solid var(--line)}
+.bottom{border-top:1px solid var(--line);padding-bottom:max(8px,env(safe-area-inset-bottom))}
+.lab{font-size:14px;color:var(--sub)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff;font-weight:700}
+#song{font-weight:700;font-size:17px;max-width:46vw}
+#midi{display:inline-flex;align-items:center;gap:6px;font-size:14px;margin-left:auto}
+#midi i{width:10px;height:10px;border-radius:50%;background:#bbb}
+#midi.on i{background:var(--ink)}
+#go{background:var(--red);border-color:var(--red);color:#fff;font-weight:700;min-width:120px}
+#go.on{background:#fff;color:var(--red)}
+.status{flex:none;font-size:14px;color:var(--sub);padding:4px 16px;min-height:1.5em;background:var(--bg)}
+.main{flex:1;display:flex;min-height:0}
+#score{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 12px 40vh;scroll-behavior:auto}
+.paper{background:#fff;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.08),0 6px 24px rgba(0,0,0,.06);max-width:1240px;margin:0 auto;padding:4px 0}
+.row{display:block;width:100%;height:auto;transition:opacity .3s}
+.row.past{opacity:.3}
+.m{fill:transparent;cursor:pointer}
+.m.sel{fill:var(--hl)}
+.m.now{fill:rgba(224,54,43,.10)}
+.m.next{stroke:var(--ink);stroke-width:4;stroke-dasharray:14 10}
+.cur{stroke:var(--red);stroke-width:7;stroke-linecap:round;pointer-events:none}
+.mk{pointer-events:none}
+.mk text{font:700 24px "Zen Kaku Gothic New",sans-serif;fill:var(--red);paint-order:stroke;stroke:#fff;stroke-width:6px}
+.tag{font:700 26px "Zen Kaku Gothic New",sans-serif;pointer-events:none}
+aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;padding:12px;overflow-y:auto}
+aside h2{margin:0;font-size:17px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:flex;flex-direction:column;gap:4px}
+.card.new{border:2px solid var(--red)}
+.card .when{font-size:13px;color:var(--sub)}
+.card p{margin:0;font-size:15px;line-height:1.5}
+.card b.r{color:var(--red)}
+.empty{font-size:14px;color:var(--sub)}
+.welcome{max-width:560px;margin:8vh auto;background:#fff;border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:12px}
+.welcome h2{margin:0;font-size:22px}
+.welcome p{margin:0;color:var(--sub)}
+.pri{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}
+#kbd{flex:none;background:#2a2a2c;padding:8px 10px;display:flex;gap:8px;align-items:stretch}
+#kbd[hidden]{display:none}
+#kbd button{background:#444;color:#fff;border-color:#555;min-width:44px}
+#keys{position:relative;flex:1;height:110px;display:flex;touch-action:none}
+#keys .w{flex:1;background:#fff;border:1px solid #999;border-radius:0 0 5px 5px;position:relative}
+#keys .w span{position:absolute;bottom:4px;left:0;right:0;text-align:center;font-size:11px;color:#777}
+#keys .b{position:absolute;top:0;height:64%;background:#1d1d1f;border-radius:0 0 4px 4px;z-index:1}
+#keys .on{background:var(--red)!important}
+#keys .off{background:#ccc}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.ov[hidden]{display:none}
+.sheet{background:var(--bg);border-radius:14px;max-width:640px;width:100%;max-height:90vh;overflow:auto;padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.sheet h2{margin:0;font-size:20px}
+.srow{display:flex;align-items:center;gap:12px;background:#fff;border-radius:10px;padding:10px 14px}
+.srow .k{flex:none;min-width:96px;padding:4px 8px;border-radius:8px;background:rgba(224,54,43,.12);color:#b4261d;font-weight:700;text-align:center;font-size:15px}
+.srow .w{flex:1;font-size:13px;color:var(--sub)}
+.tg{width:60px;height:34px;border-radius:17px;padding:0;position:relative;background:#bbb;border:0;flex:none}
+.tg::after{content:"";position:absolute;top:3px;left:3px;width:28px;height:28px;border-radius:50%;background:#fff;transition:left .2s}
+.tg[aria-pressed=true]{background:var(--ink)}
+.tg[aria-pressed=true]::after{left:29px}
+.credit{font-size:12px;color:var(--sub)}
+@media (max-width:900px){
+  .main{flex-direction:column}
+  aside{width:auto;max-height:34vh;flex-direction:row;overflow-x:auto;overflow-y:hidden;align-items:flex-start}
+  aside h2,aside .empty{display:none}
+  aside{max-height:26vh}
+  .card{flex:0 0 260px}
+  #score{padding-bottom:20vh}
+}
+@media (max-width:600px){.lab{display:none}.bar{padding:6px 10px;gap:6px}#song{max-width:40vw}}
+@media (prefers-reduced-motion:reduce){.row{transition:none}}
+</style>
+</head>
+<body>
+<header class="bar top">
+  <select id="song" aria-label="曲"></select>
+  <button id="add">曲を追加</button>
+  <input type="file" id="file" accept=".json,application/json" multiple hidden>
+  <span class="lab">進み方</span>
+  <div class="seg" id="mode" role="group" aria-label="進み方">
+    <button data-v="follow" aria-pressed="true">弾いた所で</button>
+    <button data-v="tempo" aria-pressed="false">テンポで</button>
+  </div>
+  <span id="midi"><i></i><span id="midit">MIDIを確認中</span></span>
+  <button id="go">● 練習開始</button>
+  <button id="setb">設定</button>
+</header>
+<div class="status" id="status">準備しています…</div>
+<div class="main">
+  <div id="score"></div>
+  <aside id="fb">
+    <h2>フレーズごとの指摘</h2>
+    <p class="empty" id="fbempty">練習を始めると、フレーズを弾き終えるたびにここに指摘が出ます。楽譜の上の赤い●は間違えて弾いた音、○は抜けた音です。</p>
+    <div id="cards" style="display:contents"></div>
+  </aside>
+</div>
+<div id="kbd" hidden>
+  <button id="kl" aria-label="低い方へ">◀</button>
+  <div id="keys"></div>
+  <button id="kr" aria-label="高い方へ">▶</button>
+</div>
+<footer class="bar bottom">
+  <span class="lab">パート</span>
+  <div class="seg" id="hands" role="group" aria-label="練習とお手本のパート">
+    <button data-h="R" aria-pressed="false">右手</button>
+    <button data-h="L" aria-pressed="false">左手</button>
+    <button data-h="B" aria-pressed="true">両手</button>
+  </div>
+  <button id="demo">▶ お手本</button>
+  <span class="lab">区間</span>
+  <select id="from" aria-label="区間の始め"></select><span class="lab">〜</span><select id="to" aria-label="区間の終わり"></select>
+  <button id="rep" aria-pressed="true">反復 ON</button>
+  <button id="whole">全体</button>
+  <button id="kbb" aria-pressed="false" style="margin-left:auto">画面の鍵盤</button>
+</footer>
+
+<div class="ov" id="setov" hidden>
+  <div class="sheet" role="dialog" aria-label="設定">
+    <h2>設定</h2>
+    <div class="srow">
+      <div style="flex:1"><b>鍵盤の端で操作する</b><div class="w">オンにすると、下の鍵盤は演奏ではなく操作として扱います。画面のボタンはどちらでも使えます。</div></div>
+      <button class="tg" id="keyops" aria-pressed="true" aria-label="鍵盤の端で操作する"></button>
+    </div>
+    <div id="maprows" style="display:flex;flex-direction:column;gap:8px"></div>
+    <p class="credit">ピアノの音：Salamander Grand Piano（Alexander Holm, CC BY 3.0）</p>
+    <button class="pri" id="setclose">閉じる</button>
+  </div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const SVGNS="http://www.w3.org/2000/svg";
+const svg=(tag,attrs,parent)=>{const e=document.createElementNS(SVGNS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e};
+const statusEl=$("status");const say=t=>{statusEl.textContent=t};
+const SHARP=["ド","ド♯","レ","レ♯","ミ","ファ","ファ♯","ソ","ソ♯","ラ","ラ♯","シ"];
+const FLAT=["ド","レ♭","レ","ミ♭","ミ","ファ","ソ♭","ソ","ラ♭","ラ","シ♭","シ"];
+const nm=p=>(S&&S.flats?FLAT:SHARP)[((p%12)+12)%12];
+const HN={R:"右手",L:"左手"};
+
+/* ---------- 設定 ---------- */
+const ACTS=[["restart","区間の頭に戻る"],["prev","前の段へ"],["next","次の段へ"],["toggle","練習の開始／停止"],["demo","お手本の再生／停止"],["none","何もしない"]];
+const KEYS=[[21,"ラ（A0）","いちばん左の白鍵"],[22,"シ♭（A♯0）","いちばん左の黒鍵"],[23,"シ（B0）","左から2つめの白鍵"],[108,"ド（C8）","いちばん右の白鍵"]];
+let CFG={keyOps:true,map:{21:"restart",22:"prev",23:"next",108:"toggle"},mode:"follow",hand:"B",last:null,rep:true};
+try{const c=JSON.parse(localStorage.getItem("pp-cfg")||"null");if(c)CFG=Object.assign(CFG,c,{map:Object.assign(CFG.map,c.map||{})})}catch(e){}
+const saveCfg=()=>{try{localStorage.setItem("pp-cfg",JSON.stringify(CFG))}catch(e){}};
+
+/* ---------- 曲の保存（この端末の中だけ） ---------- */
+let db=null;
+function openDB(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open("piano-practice",1)}catch(e){rej(e);return}
+  r.onupgradeneeded=()=>r.result.createObjectStore("songs",{keyPath:"id"});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+const tx=(mode,fn)=>new Promise((res,rej)=>{const t=db.transaction("songs",mode);const st=t.objectStore("songs");const out=fn(st);t.oncomplete=()=>res(out&&out.result);t.onerror=()=>rej(t.error)});
+const putSong=d=>tx("readwrite",st=>st.put(d));
+const getSong=id=>tx("readonly",st=>st.get(id));
+const allKeys=()=>tx("readonly",st=>st.getAll());
+let LIST=[];
+async function refreshList(){
+  const all=await allKeys();LIST=all.map(d=>({id:d.id,title:d.title})).sort((a,b)=>a.title.localeCompare(b.title,"ja"));
+  const sel=$("song");sel.length=0;for(const s of LIST)sel.add(new Option(s.title,s.id));
+  if(!LIST.length)sel.add(new Option("曲がありません",""));}
+$("add").onclick=()=>$("file").click();
+$("file").onchange=async e=>{const files=[...e.target.files];e.target.value="";let n=0,firstId=null;
+  for(const f of files){try{const j=JSON.parse(await f.text());const songs=j.format==="piano-practice-song"?j.songs:[];
+      for(const s of songs){if(!s.id||!s.M||!s.N)continue;await putSong(s);n++;firstId=firstId||s.id}}catch(err){}}
+  if(!n){say("曲データとして読み込めませんでした。送られた .json ファイルを選んでください。");return}
+  await refreshList();say(n+"曲を読み込みました。この端末の中に保存したので、次からは選ぶだけで使えます。");choose(firstId)};
+
+/* ---------- 楽譜 ---------- */
+let S=null,N=0,ROWS=[],rowOf=[],rowEls=[],rects=[],markG=[],from=1,to=1,urls=[];
+const PADT=60,PADB=14;
+function anchorsX(m,beat){const sg=S.M[m][5];let x=sg[0][1];
+  for(let j=0;j<sg.length-1;j++)if(beat>=sg[j][0]){const d=sg[j+1][0]-sg[j][0];x=sg[j][1]+(sg[j+1][1]-sg[j][1])*(d>0?Math.min(1,(beat-sg[j][0])/d):0)}
+  return x}
+function dataURLtoURL(u){try{const [h,b]=u.split(",");const mime=h.slice(5).split(";")[0];const bin=atob(b);const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([a],{type:mime}))}catch(e){return u}}
+async function choose(id){
+  stopAll();
+  const d=id&&await getSong(id);
+  if(!d){showWelcome();return}
+  S=d;N=S.M.length;CFG.last=id;saveCfg();$("song").value=id;
+  urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+  const imgURL={};for(const [src] of S.pages){const u=S.images&&S.images[src];if(u){imgURL[src]=dataURLtoURL(u);urls.push(imgURL[src])}}
+  /* 段（システム）ごとに分ける */
+  ROWS=[];rowOf=[];
+  S.M.forEach((M,i)=>{let r=ROWS.find(r=>Math.abs(r.y0-M[2])<8&&Math.abs(r.y1-M[3])<8);
+    if(!r){r={y0:M[2],y1:M[3],ms:[]};ROWS.push(r)}r.ms.push(i);});
+  ROWS.sort((a,b)=>a.y0-b.y0);ROWS.forEach((r,k)=>r.ms.forEach(m=>rowOf[m]=k));
+  const paper=document.createElement("div");paper.className="paper";
+  rowEls=[];rects=[];markG=[];
+  ROWS.forEach((r,k)=>{const top=r.y0-PADT,h=r.y1-r.y0+PADT+PADB;
+    const el=svg("svg",{class:"row",viewBox:`0 ${top} ${S.W} ${h}`,"aria-label":`${r.ms[0]+1}小節からの段`},paper);
+    for(const [src,py,ph] of S.pages){if(py+ph<top||py>top+h)continue;svg("image",{href:imgURL[src]||"",x:0,y:py,width:S.W,height:ph,preserveAspectRatio:"none"},el)}
+    for(const m of r.ms){const M=S.M[m];const rc=svg("rect",{class:"m","data-m":m+1,x:M[0],y:M[2],width:M[1]-M[0],height:M[3]-M[2]},el);rects[m]=rc;
+      svg("text",{x:M[0]+6,y:M[2]-34,class:"tag",fill:"#8a8a8a"},el).textContent=m+1}
+    markG[k]=svg("g",{class:"mk"},el);rowEls.push(el)});
+  const sc=$("score");sc.textContent="";sc.appendChild(paper);
+  for(const s of [$("from"),$("to")]){s.length=0;for(let i=1;i<=N;i++)s.add(new Option(i,i))}
+  cursor=svg("line",{class:"cur",x1:0,x2:0,y1:0,y2:0,visibility:"hidden"});
+  nextTag=svg("text",{class:"tag",fill:"#1d1d1f"});nowTag=svg("text",{class:"tag",fill:"#e0362b"});
+  $("cards").textContent="";$("fbempty").hidden=false;
+  setRange(1,Math.min(N,4));
+  say(`${S.title}：区間を選んで「練習開始」を押してください。楽譜の小節をタップすると区間を選べます（1回目で始め、2回目で終わり）。`);
+}
+function showWelcome(){S=null;N=0;const sc=$("score");sc.innerHTML=`<div class="welcome"><h2>曲データを読み込んでください</h2>
+<p>楽譜は公開せず、この端末の中だけに保存します。チャットで受け取った曲データ（.json）を「ファイル」アプリに保存してから、下のボタンで選んでください。</p>
+<button class="pri" id="add2">曲データを選ぶ</button></div>`;$("add2").onclick=()=>$("file").click();say("曲データがまだありません。")}
+let tapState=0;
+$("score").addEventListener("click",e=>{const m=+(e.target.dataset&&e.target.dataset.m);if(!m||!S)return;
+  if(practicing||demoOn)stopAll();
+  if(tapState===0){setRange(m,m);tapState=1;say(`${m}小節から。終わりの小節をタップしてください。`)}else{setRange(from,m);tapState=0;say(`${from}〜${to}小節を選びました。`)}});
+function setRange(a,b){from=Math.min(a,b);to=Math.max(a,b);$("from").value=from;$("to").value=to;
+  rects.forEach((r,i)=>r.classList.toggle("sel",i+1>=from&&i+1<=to&&!(from===1&&to===N)));
+  build();showIdle()}
+$("from").onchange=()=>{stopAll();setRange(+$("from").value,Math.max(+$("from").value,+$("to").value))};
+$("to").onchange=()=>{stopAll();setRange(Math.min(+$("from").value,+$("to").value),+$("to").value)};
+$("whole").onclick=()=>{stopAll();tapState=0;setRange(1,N)};
+$("song").onchange=()=>choose($("song").value);
+
+/* ---------- 位置の表示 ---------- */
+let cursor=null,nextTag=null,nowTag=null,curRow=-1,nowM=-1,nextM=-1;
+function scrollToRow(k){const el=rowEls[Math.max(0,k-1)];if(!el)return;const sc=$("score");
+  const top=el.offsetTop-8;sc.scrollTo({top,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})}
+function setPos(m,x,next){
+  if(nowM>=0&&rects[nowM])rects[nowM].classList.remove("now");if(nextM>=0&&rects[nextM])rects[nextM].classList.remove("next");
+  nowM=m;nextM=next;
+  if(m<0){cursor.setAttribute("visibility","hidden");nowTag.textContent="";}
+  else{const k=rowOf[m],M=S.M[m];rects[m].classList.add("now");
+    if(cursor.parentNode!==rowEls[k]){rowEls[k].appendChild(cursor);rowEls[k].appendChild(nowTag)}
+    cursor.setAttribute("x1",x);cursor.setAttribute("x2",x);cursor.setAttribute("y1",M[2]+6);cursor.setAttribute("y2",M[3]-6);cursor.setAttribute("visibility","visible");
+    nowTag.setAttribute("x",M[1]-6);nowTag.setAttribute("y",M[2]-34);nowTag.setAttribute("text-anchor","end");nowTag.textContent="いまここ";
+    if(k!==curRow){curRow=k;rowEls.forEach((el,i)=>el.classList.toggle("past",i<k));scrollToRow(k)}}
+  if(next>=0&&next!==m){const k2=rowOf[next],M2=S.M[next];rects[next].classList.add("next");rowEls[k2].appendChild(nextTag);
+    nextTag.setAttribute("x",M2[1]-6);nextTag.setAttribute("y",M2[2]-34);nextTag.setAttribute("text-anchor","end");nextTag.textContent="次"}
+  else nextTag.textContent="";
+  if(m<0&&next>=0){const k=rowOf[next];if(k!==curRow){curRow=k;rowEls.forEach((el,i)=>el.classList.toggle("past",i<k));scrollToRow(k)}}}
+function showIdle(){if(!S)return;curRow=-1;setPos(-1,0,seq[0]??from-1)}
+
+/* ---------- 練習で弾く音（グループ＝同時に弾く音） ---------- */
+let seq=[],G=[],segT=[],total=0,plen=4;
+const spbAt=m=>{let b=S.tempo[0][1];for(const [i,v] of S.tempo){if(i<=m)b=v;else break}return 60/b};
+function build(){
+  if(!S)return;const whole=from===1&&to===N;
+  seq=[];if(whole&&S.order)seq=S.order.slice();else for(let m=from-1;m<=to-1;m++)seq.push(m);
+  const hf=CFG.hand==="B"?-1:CFG.hand==="L"?1:0;
+  G=[];segT=[];let t=0;
+  seq.forEach((m,si)=>{segT.push(t);const spb=spbAt(m);const by={};
+    for(const n of S.N[m]){if(n[4])continue;if(hf>=0&&n[3]!==hf)continue;const key=Math.round(n[0]*1000);
+      (by[key]=by[key]||[]).push({p:n[2],hand:n[3]?"L":"R",st:0})}
+    Object.keys(by).map(Number).sort((a,b)=>a-b).forEach(k=>{const beat=k/1000;
+      G.push({si,m,beat,t:t+beat*spb,x:anchorsX(m,beat),notes:by[k]})});
+    t+=S.M[m][4]*spb});
+  segT.push(t);total=t;
+  plen=seq.length<=4?seq.length:4;
+}
+const phraseOf=si=>Math.floor(si/plen);
+function phraseLabel(ph){const a=ph*plen,b=Math.min(seq.length,a+plen)-1;const ma=seq[a]+1,mb=seq[b]+1;return ma===mb?`${ma}小節`:`${ma}–${mb}小節`}
+
+/* ---------- 練習の状態 ---------- */
+let practicing=false,mode=CFG.mode,gi=0,pass=1,waiting=false,t0=0,raf=0,rec=null,lastDone=0,firstHit=null,syncIdx=0;
+function newRec(){return {wrong:[],miss:[],stop:[],tim:[],gtimes:[]}}
+let recs={};  /* フレーズごとの記録 */
+const now=()=>performance.now()/1000;
+function clearMarks(){markG.forEach(g=>g&&(g.textContent=""));for(const k in markN)delete markN[k]}
+function clearPh(ph){document.querySelectorAll(".ph"+ph).forEach(e=>e.remove());for(const k in markN)delete markN[k]}
+const markN={};
+function addMark(m,x,kind,text,ph){const r=markG[rowOf[m]];if(!r)return;const k=markN[m]=(markN[m]||0)+1;const y=S.M[m][2]-12-((k-1)%2)*26;const g=svg("g",{class:"ph"+ph},r);
+  if(kind==="wrong")svg("ellipse",{cx:x,cy:y,rx:11,ry:8,fill:"#e0362b",transform:`rotate(-20 ${x} ${y})`},g);
+  else svg("circle",{cx:x,cy:y,r:10,fill:"none",stroke:"#e0362b","stroke-width":4},g);
+  svg("text",{x:x+15,y:y+9},g).textContent=text}
+function startPractice(){
+  if(!S){say("先に曲を読み込んでください。");return}
+  if(!G.length){say("この区間には弾く音がありません。");return}
+  stopDemo();build();clearMarks();practicing=true;pass=1;resetPass(0);
+  $("go").textContent="■ 練習を止める";$("go").classList.add("on");
+}
+function resetPass(startIdx){
+  gi=startIdx;syncIdx=startIdx;recs={};lastDone=0;firstHit=null;
+  for(const g of G){g.first=null;g.done=null;for(const n of g.notes)n.st=0}
+  for(let i=0;i<startIdx;i++)G[i].skip=true;for(let i=startIdx;i<G.length;i++)G[i].skip=false;
+  curPh=phraseOf(G[startIdx].si);clearPh(curPh);
+  if(mode==="tempo"){waiting=true;cancelAnimationFrame(raf);setPos(-1,0,G[startIdx].m);
+    say(`${CFG.rep?pass+"回目：":""}最初の音（${G[startIdx].m+1}小節）を弾くと、楽譜のテンポで進み始めます。`)}
+  else{setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m));say(`${CFG.rep?pass+"回目：":""}${G[gi].m+1}小節から弾いてください。弾いた所に合わせて進みます。`)}
+}
+function nextMeasure(m){const i=seq.indexOf(m);return i>=0&&i+1<seq.length?seq[i+1]:-1}
+function stopPractice(msg){if(!practicing)return;practicing=false;waiting=false;cancelAnimationFrame(raf);
+  $("go").textContent="● 練習開始";$("go").classList.remove("on");showIdle();if(msg)say(msg)}
+$("go").onclick=()=>practicing?stopPractice("練習を止めました。"):startPractice();
+let curPh=0;
+const R=ph=>recs[ph]||(recs[ph]=newRec());
+
+/* 弾いた所で進むモード */
+function followNote(p,t){
+  const g=G[gi];if(!g)return;
+  const pend=g.notes.find(n=>n.p===p&&n.st===0);
+  if(pend){hit(gi,pend,t);return}
+  if(g.notes.some(n=>n.p===p)||(gi>0&&G[gi-1].notes.some(n=>n.p===p)))return; /* 弾き直しは気にしない */
+  for(let k=1;k<=3&&gi+k<G.length;k++){const h=G[gi+k].notes.find(n=>n.p===p&&n.st===0);
+    if(h){for(let j=gi;j<gi+k;j++)for(const n of G[j].notes)if(n.st===0){n.st=2;R(phraseOf(G[j].si)).miss.push({g:G[j],n});addMark(G[j].m,G[j].x,"miss",nm(n.p)+" 抜け",phraseOf(G[j].si))}
+      gi=gi+k;checkPhrase();hit(gi,h,t);return}}
+  wrongNote(g,p);
+}
+function hit(i,n,t){n.st=1;const g=G[i];if(g.first==null)g.first=t;
+  if(g.notes.every(x=>x.st!==0)){
+    const prev=G[i-1];
+    if(prev&&prev.done!=null&&!prev.skip){const gap=g.first-prev.done,exp=g.t-prev.t;R(phraseOf(g.si)).gtimes.push([exp,g.first-prev.first]);
+      if(gap>Math.max(1.2,3*exp))R(phraseOf(g.si)).stop.push({g,gap})}
+    g.done=t;gi=i+1;
+    if(gi>=G.length){finishPass();return}
+    checkPhrase();setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m))}}
+function checkPhrase(){const ph=phraseOf(G[Math.min(gi,G.length-1)].si);if(ph!==curPh){emit(curPh);curPh=ph;clearPh(ph)}}
+function wrongNote(g,p){let best=g.notes[0];for(const n of g.notes)if(Math.abs(n.p-p)<Math.abs(best.p-p))best=n;
+  R(phraseOf(g.si)).wrong.push({g,p,exp:best});addMark(g.m,g.x,"wrong",nm(p),phraseOf(g.si))}
+function finishPass(){emit(curPh);
+  if(CFG.rep&&practicing){pass++;$("rep").textContent=`反復 ON・${pass}回目`;
+    setTimeout(()=>{if(practicing)resetPass(0)},mode==="tempo"?600:300)}
+  else stopPractice("最後まで弾きました。")}
+
+/* 曲のテンポで進むモード */
+const win=()=>Math.max(.12,Math.min(.3,spbAt(seq[0])*.4));
+function tempoNote(p,t){
+  if(waiting){const g=G[syncIdx];if(g.notes.some(n=>n.p===p)){t0=t-g.t;waiting=false;raf=requestAnimationFrame(tick)}else return}
+  const st=t-t0,w=win();
+  let best=null,bd=1e9;
+  for(let i=Math.max(0,gi-2);i<G.length&&G[i].t<=st+w;i++){if(G[i].skip)continue;const d=Math.abs(G[i].t-st);if(d>w)continue;
+    const n=G[i].notes.find(n=>n.p===p&&n.st===0);if(n&&d<bd){best=[i,n];bd=d}}
+  if(best){best[1].st=1;R(phraseOf(G[best[0]].si)).tim.push(st-G[best[0]].t);return}
+  /* 合う音が無い：近くのグループで間違えた音 */
+  let gg=null,gd=1e9;for(let i=Math.max(0,gi-2);i<G.length&&i<gi+4;i++){const d=Math.abs(G[i].t-st);if(d<gd){gd=d;gg=G[i]}}
+  if(gg&&gd<spbAt(gg.m)&&!gg.notes.some(n=>n.p===p))wrongNote(gg,p)}
+function tick(){if(!practicing||waiting)return;
+  const st=now()-t0,w=win();
+  while(gi<G.length&&G[gi].t+w<st){const g=G[gi];if(!g.skip)for(const n of g.notes)if(n.st===0){n.st=2;R(phraseOf(g.si)).miss.push({g,n});addMark(g.m,g.x,"miss",nm(n.p)+" 抜け",phraseOf(g.si))}
+    gi++;checkPhrase()}
+  if(st>total+w){finishPass();return}
+  let si=0;while(si<seq.length-1&&st>=segT[si+1])si++;
+  const m=seq[si],beat=Math.max(0,(st-segT[si])/spbAt(m));setPos(m,anchorsX(m,beat),seq[si+1]??-1);
+  raf=requestAnimationFrame(tick)}
+
+/* ---------- フレーズごとの指摘 ---------- */
+function where(g){const b=Math.floor(g.beat+1e-6)+1,f=g.beat-Math.floor(g.beat+1e-6);return `${g.m+1}小節${b}拍目${f>0.4&&f<0.6?"の裏":""}`}
+function emit(ph){const r=recs[ph];if(!r)return;const L=[];
+  for(const w of r.wrong){const same=((w.p-w.exp.p)%12+12)%12===0;
+    L.push(`<b class="r">${HN[w.exp.hand]}</b> ${where(w.g)}：${nm(w.exp.p)} のところで ${same?"オクターブ違いの ":""}${nm(w.p)}`)}
+  const seen=new Set();
+  for(const x of r.miss){const k=x.g.m+":"+x.n.p;if(seen.has(k))continue;seen.add(k);L.push(`<b class="r">${HN[x.n.hand]}</b> ${where(x.g)}の ${nm(x.n.p)} が抜けました`)}
+  for(const s of r.stop)L.push(`<b>止まり</b> ${where(s.g)}の前で${s.gap.toFixed(1)}秒止まりました`);
+  const bpm=Math.round(60/spbAt(seq[ph*plen]));
+  if(mode==="follow"&&r.gtimes.length>=4){let e=0,a=0;for(const [x,y] of r.gtimes){if(y>Math.max(1.2,3*x))continue;e+=x;a+=y}
+    if(a>0){const est=Math.round(bpm*e/a);if(Math.abs(est-bpm)/bpm>.08)L.push(`<b>テンポ</b> ♩≈${est}（楽譜は${bpm}）`)}}
+  if(mode==="tempo"&&r.tim.length>=4){const avg=r.tim.reduce((a,b)=>a+b,0)/r.tim.length;
+    if(avg<-.05)L.push(`<b>テンポ</b> 全体に少し早め（平均${Math.round(-avg*1000)}ミリ秒）`);else if(avg>.05)L.push(`<b>テンポ</b> 全体に少し遅れ気味（平均${Math.round(avg*1000)}ミリ秒）`)}
+  const shown=L.slice(0,5);if(L.length>5)shown.push(`ほか${L.length-5}件`);
+  if(!L.length)shown.push("ミスなし。よく弾けていました");
+  const c=document.createElement("div");c.className="card new";
+  c.innerHTML=`<div class="when">${phraseLabel(ph)}${CFG.rep?` ・ ${pass}回目`:""} ・ ${new Date().toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})}</div>`+shown.map(s=>`<p>${s}</p>`).join("");
+  const cards=$("cards");cards.querySelectorAll(".card.new").forEach(x=>x.classList.remove("new"));cards.prepend(c);
+  while(cards.children.length>30)cards.lastChild.remove();$("fbempty").hidden=true;$("fb").scrollTop=0;$("fb").scrollLeft=0}
+
+/* ---------- 弾いた音の入口（MIDI と 画面の鍵盤） ---------- */
+function noteOn(p,t){
+  if(CFG.keyOps&&CFG.map[p]&&CFG.map[p]!=="none"){doAct(CFG.map[p]);return}
+  if(!practicing)return;
+  if(mode==="tempo")tempoNote(p,t);else followNote(p,t)}
+function doAct(a){
+  if(a==="toggle"){practicing?stopPractice("練習を止めました。"):startPractice();return}
+  if(a==="demo"){demoOn?stopDemo():startDemo();return}
+  if(!practicing){if(a==="restart")startPractice();return}
+  if(a==="restart"){resetPass(0);say("区間の頭に戻りました。");return}
+  const k=rowOf[G[Math.min(gi,G.length-1)].m];const target=a==="prev"?k-1:k+1;
+  const idx=G.findIndex(g=>rowOf[g.m]===target);if(idx<0){say(a==="prev"?"これより前の段は区間に入っていません。":"これより後の段は区間に入っていません。");return}
+  emit(curPh);resetPass(idx)}
+let access=null;
+function midiStatus(){const ins=access?[...access.inputs.values()].filter(i=>i.state!=="disconnected"):[];
+  const real=ins.filter(i=>!/^Session\s*\d/i.test(i.name||""));
+  $("midi").classList.toggle("on",real.length>0);$("midit").textContent=real.length?real.map(i=>i.name).join("、")+" 接続中":"ピアノ未接続";
+  ins.forEach(i=>i.onmidimessage=onMidi)}
+function onMidi(ev){const d=ev.data;if(!d||d.length<3)return;const s=d[0]&0xf0;
+  if(s===0x90&&d[2]>0){const ts=ev.timeStamp>0?ev.timeStamp/1000:now();noteOn(d[1],Math.min(ts,now()))}}
+if(navigator.requestMIDIAccess)navigator.requestMIDIAccess({sysex:false}).then(a=>{access=a;midiStatus();a.onstatechange=midiStatus}).catch(()=>{$("midit").textContent="MIDIが許可されませんでした"});
+else $("midit").textContent="このブラウザはMIDI非対応（画面の鍵盤で試せます）";
+
+/* ---------- 音源 ---------- */
+const SAMP=[];for(let o=1;o<=7;o++)for(const [n,pc] of [["C",0],["Ds",3],["Fs",6],["A",9]])SAMP.push([n+o,12*(o+1)+pc]);
+const AC=window.AudioContext||window.webkitAudioContext;let ctx=null;const buf={};let raw=null;
+const rawP=Promise.all(SAMP.map(async([n,mm])=>{const r=await fetch("samples/"+n+".mp3");if(!r.ok)throw 0;return [mm,await r.arrayBuffer()]})).then(a=>{raw=a}).catch(()=>{});
+async function ensureAudio(){if(!ctx){ctx=new AC();await rawP;if(raw)await Promise.all(raw.map(([mm,ab])=>new Promise(res=>ctx.decodeAudioData(ab.slice(0),b=>{buf[mm]=b;res()},()=>res()))))}
+  if(ctx.state!=="running")await ctx.resume()}
+const live=[];
+function voice(p,t,dur,vel){let k=null,bd=99;for(const q in buf){const d=Math.abs(p-q);if(d<bd){bd=d;k=+q}}if(k==null)return;
+  const s=ctx.createBufferSource();s.buffer=buf[k];s.playbackRate.value=Math.pow(2,(p-k)/12);
+  const g=ctx.createGain();g.gain.setValueAtTime(vel,t);g.gain.setTargetAtTime(0,t+dur,.12);s.connect(g).connect(ctx.destination);s.start(t);s.stop(t+dur+1.2);
+  const o={s,g};live.push(o);s.onended=()=>{const i=live.indexOf(o);if(i>=0)live.splice(i,1)}}
+
+/* ---------- お手本 ---------- */
+let demoOn=false,dq=[],dqi=0,dt0=0,dtimer=0,draf=0;
+async function startDemo(){if(!S)return;stopPractice();
+  try{await ensureAudio()}catch(e){say("音を出せませんでした。もう一度押してください。");return}
+  build();const hv=CFG.hand==="B"?-1:CFG.hand==="L"?1:0;dq=[];
+  seq.forEach((m,i)=>{const spb=spbAt(m);for(const n of S.N[m]){if(hv>=0&&n[3]!==hv)continue;if(n[4]&&i>0&&seq[i-1]===m-1)continue;
+    const tt=segT[i]+n[0]*spb;if(tt>=total)continue;dq.push({t:tt,dur:Math.min(n[1]*spb,total-tt),p:n[2],v:n[5]!=null?n[5]:.65})}});
+  dq.sort((a,b)=>a.t-b.t);dqi=0;dt0=ctx.currentTime+.15;demoOn=true;$("demo").textContent="■ 止める";
+  say(`${from===1&&to===N?"全体":from+"〜"+to+"小節"}のお手本を${{R:"右手",L:"左手",B:"両手"}[CFG.hand]}で再生中`);
+  dtimer=setInterval(pump,25);pump();draf=requestAnimationFrame(dtick)}
+function pump(){const ah=ctx.currentTime+.25;while(dqi<dq.length&&dt0+dq[dqi].t<=ah){const e=dq[dqi++];voice(e.p,dt0+e.t,e.dur,e.v)}}
+function dtick(){if(!demoOn)return;const st=ctx.currentTime-dt0;if(st>total+.3){stopDemo();say("お手本の再生が終わりました。");return}
+  let si=0;while(si<seq.length-1&&st>=segT[si+1])si++;const m=seq[si];
+  setPos(m,anchorsX(m,Math.max(0,(st-segT[si])/spbAt(m))),seq[si+1]??-1);draf=requestAnimationFrame(dtick)}
+function stopDemo(){if(!demoOn)return;demoOn=false;clearInterval(dtimer);cancelAnimationFrame(draf);$("demo").textContent="▶ お手本";
+  const t=ctx.currentTime;for(const v of live){try{v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,.05);v.s.stop(t+.3)}catch(e){}}showIdle()}
+$("demo").onclick=()=>demoOn?stopDemo():startDemo();
+function stopAll(){stopPractice();stopDemo()}
+
+/* ---------- ボタン類 ---------- */
+function seg(id,key,val,fn){const bs=[...$(id).querySelectorAll("button")];const set=v=>bs.forEach(b=>b.setAttribute("aria-pressed",b.dataset[key]===v));set(val);
+  bs.forEach(b=>b.onclick=()=>{set(b.dataset[key]);fn(b.dataset[key])})}
+seg("mode","v",CFG.mode,v=>{stopAll();mode=CFG.mode=v;saveCfg();say(v==="follow"?"弾いた所に合わせて進むモードです。":"楽譜のテンポで進むモードです。最初の音を弾くと動き始めます。")});
+seg("hands","h",CFG.hand,v=>{const d=demoOn;stopAll();CFG.hand=v;saveCfg();build();showIdle();if(d)startDemo()});
+const repUI=()=>{$("rep").setAttribute("aria-pressed",CFG.rep);$("rep").textContent=CFG.rep?"反復 ON":"反復 OFF"};repUI();
+$("rep").onclick=()=>{CFG.rep=!CFG.rep;saveCfg();repUI()};
+
+/* 設定 */
+function drawSet(){$("keyops").setAttribute("aria-pressed",CFG.keyOps);const box=$("maprows");box.textContent="";
+  for(const [p,k,w] of KEYS){const r=document.createElement("div");r.className="srow";
+    r.innerHTML=`<span class="k">${k}</span><span class="w">${w}</span>`;const s=document.createElement("select");s.setAttribute("aria-label",k+"の操作");
+    for(const [v,t] of ACTS)s.add(new Option(t,v));s.value=CFG.map[p]||"none";s.disabled=!CFG.keyOps;s.onchange=()=>{CFG.map[p]=s.value;saveCfg()};r.appendChild(s);box.appendChild(r)}}
+$("setb").onclick=()=>{drawSet();$("setov").hidden=false};
+$("setclose").onclick=()=>{$("setov").hidden=true};
+$("setov").onclick=e=>{if(e.target===$("setov"))$("setov").hidden=true};
+$("keyops").onclick=()=>{CFG.keyOps=!CFG.keyOps;saveCfg();drawSet()};
+
+/* 画面の鍵盤（ピアノが無いときの確認用） */
+let kbase=48;
+const isB=n=>[1,3,6,8,10].includes(n%12);
+function drawKeys(){const box=$("keys");box.textContent="";const span=window.innerWidth<700?24:36;const lo=kbase,hi=kbase+span;
+  const whites=[];for(let n=lo;n<=hi;n++)if(!isB(n))whites.push(n);const W=100/whites.length;
+  whites.forEach(n=>{const k=document.createElement("div");k.className="w"+(n<21||n>108?" off":"");k.dataset.p=n;if(n%12===0)k.innerHTML=`<span>ド${Math.floor(n/12)-1}</span>`;box.appendChild(k)});
+  let wi=0;for(let n=lo;n<=hi;n++){if(isB(n)){const k=document.createElement("div");k.className="b";k.dataset.p=n;k.style.left=(wi*W-W*.3)+"%";k.style.width=(W*.6)+"%";box.appendChild(k)}else wi++}}
+$("keys").addEventListener("pointerdown",async e=>{const p=+e.target.dataset.p;if(!p||p<21||p>108)return;e.preventDefault();
+  e.target.classList.add("on");setTimeout(()=>e.target.classList.remove("on"),180);
+  noteOn(p,now());try{await ensureAudio();voice(p,ctx.currentTime,.5,.6)}catch(err){}});
+$("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=>{kbase=Math.min(96,kbase+12);drawKeys()};
+$("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
+window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
+window.PP={noteOn:(p,t)=>noteOn(p,t??now()),state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,t:g.t,ps:g.notes.map(n=>n.p)}))};
+
+/* 起動 */
+(async()=>{try{db=await openDB();await refreshList()}catch(e){say("この端末に曲を保存できませんでした（プライベートブラウズでは使えません）。");return}
+  const id=CFG.last&&LIST.find(s=>s.id===CFG.last)?CFG.last:LIST[0]&&LIST[0].id;choose(id)})();
+}
+</script>
+</body>
+</html>
