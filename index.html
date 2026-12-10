@@ -13,6 +13,7 @@ html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Zen Kaku Gothic New",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 button,select{font:inherit;color:inherit}
+input{-webkit-user-select:text;user-select:text}
 button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer}
 button:focus-visible,select:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
 select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:16px}
@@ -132,6 +133,18 @@ aside h2{margin:0;font-size:17px}
   <button id="kbb" aria-pressed="false" style="margin-left:auto">画面の鍵盤</button>
 </footer>
 
+<div class="ov" id="addov" hidden>
+  <div class="sheet" role="dialog" aria-label="曲を追加">
+    <h2>曲を追加</h2>
+    <p class="w" style="margin:0;color:var(--sub);font-size:14px">曲データは合言葉で鍵をかけてサイトに置いてあります。合言葉を入れると、この端末の中に読み込みます（2回目からは入力不要です）。</p>
+    <label class="srow" style="flex-direction:column;align-items:stretch;gap:6px"><b>合言葉</b>
+      <input id="pass" autocomplete="off" autocapitalize="off" spellcheck="false" style="font:inherit;font-size:18px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px"></label>
+    <button class="pri" id="fetchsongs">サイトから読み込む</button>
+    <p id="addmsg" style="margin:0;font-size:14px;color:var(--sub);min-height:1.5em"></p>
+    <button id="pickfile">ファイルから選ぶ（Safariなど）</button>
+    <button id="addclose">閉じる</button>
+  </div>
+</div>
 <div class="ov" id="setov" hidden>
   <div class="sheet" role="dialog" aria-label="設定">
     <h2>設定</h2>
@@ -176,11 +189,27 @@ async function refreshList(){
   const all=await allKeys();LIST=all.map(d=>({id:d.id,title:d.title})).sort((a,b)=>a.title.localeCompare(b.title,"ja"));
   const sel=$("song");sel.length=0;for(const s of LIST)sel.add(new Option(s.title,s.id));
   if(!LIST.length)sel.add(new Option("曲がありません",""));}
-$("add").onclick=()=>$("file").click();
+const openAdd=()=>{try{$("pass").value=localStorage.getItem("pp-pass")||""}catch(e){}$("addmsg").textContent="";$("addov").hidden=false};
+$("add").onclick=openAdd;$("pickfile").onclick=()=>$("file").click();$("addclose").onclick=()=>{$("addov").hidden=true};
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function decrypt(pass,e){const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(pass),"PBKDF2",false,["deriveKey"]);
+  const key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:b64(e.salt),iterations:150000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},key,b64(e.data))))}
+$("fetchsongs").onclick=async()=>{const pass=$("pass").value.trim().toLowerCase();const msg=$("addmsg");if(!pass){msg.textContent="合言葉を入れてください。";return}
+  msg.textContent="読み込んでいます…";let n=0,firstId=null;
+  try{const cat=await (await fetch("songs/catalog.json",{cache:"no-store"})).json();
+    for(const c of cat.songs){msg.textContent=`読み込んでいます…（${c.title}）`;
+      const e=await (await fetch("songs/"+c.file,{cache:"no-store"})).json();let j;
+      try{j=await decrypt(pass,e)}catch(err){msg.textContent="合言葉が違うようです。もう一度確かめてください。";return}
+      for(const s of j.songs){await putSong(s);n++;firstId=firstId||s.id}}}
+  catch(err){msg.textContent="読み込めませんでした。通信状態を確かめて、もう一度押してください。";return}
+  try{localStorage.setItem("pp-pass",pass)}catch(e){}
+  await refreshList();$("addov").hidden=true;say(n+"曲を読み込みました。この端末の中に保存したので、次からは選ぶだけで使えます。");choose(firstId)};
 $("file").onchange=async e=>{const files=[...e.target.files];e.target.value="";let n=0,firstId=null;
   for(const f of files){try{const j=JSON.parse(await f.text());const songs=j.format==="piano-practice-song"?j.songs:[];
       for(const s of songs){if(!s.id||!s.M||!s.N)continue;await putSong(s);n++;firstId=firstId||s.id}}catch(err){}}
   if(!n){say("曲データとして読み込めませんでした。送られた .json ファイルを選んでください。");return}
+  $("addov").hidden=true;
   await refreshList();say(n+"曲を読み込みました。この端末の中に保存したので、次からは選ぶだけで使えます。");choose(firstId)};
 
 /* ---------- 楽譜 ---------- */
@@ -219,8 +248,8 @@ async function choose(id){
   say(`${S.title}：区間を選んで「練習開始」を押してください。楽譜の小節をタップすると区間を選べます（1回目で始め、2回目で終わり）。`);
 }
 function showWelcome(){S=null;N=0;const sc=$("score");sc.innerHTML=`<div class="welcome"><h2>曲データを読み込んでください</h2>
-<p>楽譜は公開せず、この端末の中だけに保存します。チャットで受け取った曲データ（.json）を「ファイル」アプリに保存してから、下のボタンで選んでください。</p>
-<button class="pri" id="add2">曲データを選ぶ</button></div>`;$("add2").onclick=()=>$("file").click();say("曲データがまだありません。")}
+<p>楽譜は公開せず、合言葉で鍵をかけてあります。下のボタンから合言葉を入れて読み込んでください。読み込んだ曲はこの端末の中に保存されます。</p>
+<button class="pri" id="add2">曲を読み込む</button></div>`;$("add2").onclick=openAdd;say("曲データがまだありません。")}
 let tapState=0;
 $("score").addEventListener("click",e=>{const m=+(e.target.dataset&&e.target.dataset.m);if(!m||!S)return;
   if(practicing||demoOn)stopAll();
