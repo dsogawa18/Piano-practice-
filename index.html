@@ -26,6 +26,7 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 .seg button:last-child{border-right:0}
 .seg button[aria-pressed=true]{background:var(--ink);color:#fff;font-weight:700}
 #song{font-weight:700;font-size:17px;max-width:46vw}
+#sect{max-width:220px}
 #midi{display:inline-flex;align-items:center;gap:6px;font-size:14px;margin-left:auto}
 #midi i{width:10px;height:10px;border-radius:50%;background:#bbb}
 #midi.on i{background:var(--ink)}
@@ -144,6 +145,7 @@ aside h2{margin:0;font-size:17px}
     <button data-h="B" aria-pressed="true">両手</button>
   </div>
   <button id="demo">▶ お手本</button>
+  <select id="sect" aria-label="パート（イントロなど）"></select>
   <span class="lab">区間</span>
   <select id="from" aria-label="区間の始め"></select><span class="lab">〜</span><select id="to" aria-label="区間の終わり"></select>
   <button id="rep" aria-pressed="true">反復 ON</button>
@@ -284,6 +286,7 @@ async function choose(id){
     el.dataset.h=h;el.setAttribute("width","100%");markG[k]=svg("g",{class:"mk"},el);rowEls.push(el)});
   const sc=$("score");sc.textContent="";sc.appendChild(paper);sizeRows();
   for(const s of [$("from"),$("to")]){s.length=0;for(let i=1;i<=N;i++)s.add(new Option(i,i))}
+  {const s=$("sect");s.length=0;s.add(new Option("パートを選ぶ",""));for(const [nm,a,b] of (S.sect||[]))s.add(new Option(`${nm}（${a}〜${b}）`,a+"-"+b));s.hidden=!(S.sect&&S.sect.length)}
   cursor=svg("line",{class:"cur",x1:0,x2:0,y1:0,y2:0,visibility:"hidden"});
   nextTag=svg("text",{class:"tag",fill:"#1d1d1f"});nowTag=svg("text",{class:"tag",fill:"#e0362b"});
   $("cards").textContent="";$("fbempty").hidden=false;
@@ -300,17 +303,24 @@ $("score").addEventListener("click",e=>{const m=+(e.target.dataset&&e.target.dat
   if(practicing||demoOn)stopAll();
   if(tapState===0){setRange(m,m);tapState=1;say(`${m}小節から。終わりの小節をタップしてください。`)}else{setRange(from,m);tapState=0;say(`${from}〜${to}小節を選びました。`)}});
 function setRange(a,b){from=Math.min(a,b);to=Math.max(a,b);$("from").value=from;$("to").value=to;
+  {const s=$("sect");s.value=[...s.options].some(o=>o.value===from+"-"+to)?from+"-"+to:""}
   rects.forEach((r,i)=>r.classList.toggle("sel",i+1>=from&&i+1<=to&&!(from===1&&to===N)));
   build();showIdle()}
 $("from").onchange=()=>{stopAll();setRange(+$("from").value,Math.max(+$("from").value,+$("to").value))};
 $("to").onchange=()=>{stopAll();setRange(Math.min(+$("from").value,+$("to").value),+$("to").value)};
+$("sect").onchange=()=>{const v=$("sect").value;if(!v)return;const [a,b]=v.split("-").map(Number);stopAll();tapState=0;setRange(a,b);scrollToRow(rowOf[a-1],true)};
 $("whole").onclick=()=>{stopAll();tapState=0;setRange(1,N)};
 $("song").onchange=()=>choose($("song").value);
 
 /* ---------- 位置の表示 ---------- */
 let cursor=null,nextTag=null,nowTag=null,curRow=-1,nowM=-1,nextM=-1;
-function scrollToRow(k){const el=rowEls[Math.max(0,k-1)];if(!el)return;const sc=$("score");
-  const top=el.offsetTop-8;sc.scrollTo({top,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})}
+/* 段kが見えるようにスクロール。SVGには offsetTop が無いので画面上の位置から計算する。
+   soft=true（練習していない時）は、段kがすでに見えていれば動かさない */
+function scrollToRow(k,soft){const el=rowEls[Math.max(0,k-1)],tg=rowEls[k];if(!el)return;const sc=$("score");
+  const sr=sc.getBoundingClientRect();
+  if(soft&&tg){const r=tg.getBoundingClientRect();if(r.top>=sr.top&&r.bottom<=sr.bottom)return}
+  const top=el.getBoundingClientRect().top-sr.top+sc.scrollTop-8;
+  sc.scrollTo({top:Math.max(0,top),behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})}
 function setPos(m,x,next){
   if(nowM>=0&&rects[nowM])rects[nowM].classList.remove("now");if(nextM>=0&&rects[nextM])rects[nextM].classList.remove("next");
   nowM=m;nextM=next;
@@ -323,7 +333,7 @@ function setPos(m,x,next){
   if(next>=0&&next!==m){const k2=rowOf[next],M2=S.M[next];rects[next].classList.add("next");rowEls[k2].appendChild(nextTag);
     nextTag.setAttribute("x",M2[1]-6);nextTag.setAttribute("y",M2[2]-34);nextTag.setAttribute("text-anchor","end");nextTag.textContent="次"}
   else nextTag.textContent="";
-  if(m<0&&next>=0){const k=rowOf[next];if(k!==curRow){curRow=k;rowEls.forEach((el,i)=>el.classList.toggle("past",i<k));scrollToRow(k)}}}
+  if(m<0&&next>=0){const k=rowOf[next];if(k!==curRow){curRow=k;rowEls.forEach((el,i)=>el.classList.toggle("past",i<k));scrollToRow(k,!practicing&&!demoOn)}}}
 function showIdle(){if(!S)return;curRow=-1;setPos(-1,0,seq[0]??from-1)}
 
 /* ---------- 練習で弾く音（グループ＝同時に弾く音） ---------- */
