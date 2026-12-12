@@ -42,7 +42,7 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 .m.sel{fill:var(--hl)}
 .m.now{fill:rgba(224,54,43,.10)}
 .m.next{stroke:var(--ink);stroke-width:4;stroke-dasharray:14 10}
-.cur{stroke:var(--red);stroke-width:7;stroke-linecap:round;pointer-events:none}
+.cur{fill:rgba(224,54,43,.28);stroke:none;pointer-events:none}
 .mk{pointer-events:none}
 .mk text{font:700 24px "Zen Kaku Gothic New",sans-serif;fill:var(--red);paint-order:stroke;stroke:#fff;stroke-width:6px}
 .tag{font:700 26px "Zen Kaku Gothic New",sans-serif;pointer-events:none}
@@ -301,7 +301,7 @@ async function choose(id){
   const sc=$("score");sc.textContent="";sc.appendChild(paper);sizeRows();
   for(const s of [$("from"),$("to")]){s.length=0;for(let i=1;i<=N;i++)s.add(new Option(i,i))}
   {const s=$("sect");s.length=0;s.add(new Option("パートを選ぶ",""));for(const [nm,a,b] of (S.sect||[]))s.add(new Option(`${nm}（${a}〜${b}）`,a+"-"+b));s.hidden=!(S.sect&&S.sect.length)}
-  cursor=svg("line",{class:"cur",x1:0,x2:0,y1:0,y2:0,visibility:"hidden"});
+  cursor=svg("rect",{class:"cur",x:0,y:0,width:28,height:0,rx:8,visibility:"hidden"});
   nextTag=svg("text",{class:"tag",fill:"#1d1d1f"});nowTag=svg("text",{class:"tag",fill:"#e0362b"});
   $("cards").textContent="";$("fbempty").hidden=false;
   setRange(1,Math.min(N,4));
@@ -341,7 +341,7 @@ function setPos(m,x,next){
   if(m<0){cursor.setAttribute("visibility","hidden");nowTag.textContent="";}
   else{const k=rowOf[m],M=S.M[m];rects[m].classList.add("now");
     if(cursor.parentNode!==rowEls[k]){rowEls[k].appendChild(cursor);rowEls[k].appendChild(nowTag)}
-    {const cx=Math.max(M[0]+3,x-14);cursor.setAttribute("x1",cx);cursor.setAttribute("x2",cx)}cursor.setAttribute("y1",M[2]+6);cursor.setAttribute("y2",M[3]-6);cursor.setAttribute("visibility","visible");
+    cursor.setAttribute("x",x-14);cursor.setAttribute("y",M[2]+4);cursor.setAttribute("height",M[3]-M[2]-8);cursor.setAttribute("visibility","visible");
     nowTag.setAttribute("x",M[1]-6);nowTag.setAttribute("y",tagY(m));nowTag.setAttribute("text-anchor","end");nowTag.textContent="いまここ";
     if(k!==curRow){curRow=k;rowEls.forEach((el,i)=>el.classList.toggle("past",i<k));scrollToRow(k)}}
   if(next>=0&&next!==m){const k2=rowOf[next],M2=S.M[next];rects[next].classList.add("next");rowEls[k2].appendChild(nextTag);
