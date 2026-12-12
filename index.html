@@ -50,6 +50,7 @@ aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;padding:
 aside h2{margin:0;font-size:17px}
 .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:flex;flex-direction:column;gap:4px}
 .card.new{border:2px solid var(--red)}
+.card.hot{background:#fff6f4}
 .card .when{font-size:13px;color:var(--sub)}
 .card p{margin:0;font-size:15px;line-height:1.5}
 .card b.r{color:var(--red)}
@@ -385,7 +386,7 @@ function addMark(m,x,kind,text,ph){const r=markG[rowOf[m]];if(!r)return;const k=
 function startPractice(){
   if(!S){say("先に曲を読み込んでください。");return}
   if(!G.length){say("この区間には弾く音がありません。");return}
-  stopDemo();build();clearMarks();practicing=true;pass=1;resetPass(0);
+  stopDemo();build();clearMarks();practicing=true;pass=1;errStat={};resetPass(0);
   $("go").textContent="■ 練習を止める";$("go").classList.add("on");
 }
 function resetPass(startIdx){
@@ -431,15 +432,23 @@ function hit(i,n,t){n.st=1;const g=G[i];if(g.first==null)g.first=t;
     advance(i,t)}}
 function advance(i,t){const g=G[i];{
     const prev=G[i-1];
-    if(prev&&prev.done!=null&&!prev.skip){const gap=g.first-prev.done,exp=g.t-prev.t;R(phraseOf(g.si)).gtimes.push([exp,g.first-prev.first]);
+    if(prev&&prev.done!=null&&!prev.skip){const gap=g.first-prev.done,exp=g.t-prev.t;R(phraseOf(g.si)).gtimes.push([exp,g.first-prev.first,g]);
       if(gap>Math.max(1.2,3*exp))R(phraseOf(g.si)).stop.push({g,gap})}
     g.done=t;gi=i+1;
     if(gi>=G.length){finishPass();return}
     checkPhrase();setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m))}}
 function checkPhrase(){const ph=phraseOf(G[Math.min(gi,G.length-1)].si);if(ph!==curPh){emit(curPh);curPh=ph;clearPh(ph)}}
-function wrongNote(g,p){let best=g.notes[0];for(const n of g.notes)if(Math.abs(n.p-p)<Math.abs(best.p-p))best=n;
+function wrongNote(g,p){countErr(g);let best=g.notes[0];for(const n of g.notes)if(Math.abs(n.p-p)<Math.abs(best.p-p))best=n;
   R(phraseOf(g.si)).wrong.push({g,p,exp:best});addMark(g.m,g.x,"wrong",nm(p,g.m),phraseOf(g.si))}
+/* 厳しめ：3回弾くごとに、押し間違いが多かった所を出す */
+let errStat={};
+function countErr(g){if(mode!=="follow"||CFG.judge==="loose")return;const k=g.m*100+g.beat;(errStat[k]=errStat[k]||{g,n:0,passes:new Set()}).n++;errStat[k].passes.add(pass)}
+function emitHot(){const L=Object.values(errStat).filter(x=>x.n>=2).sort((a,b)=>b.passes.size-a.passes.size||b.n-a.n).slice(0,3);
+  const c=document.createElement("div");c.className="card new hot";
+  c.innerHTML=`<div class="when">${pass-2}〜${pass}回目のまとめ ・ 押し間違いが多い所</div>`+(L.length?L.map(x=>`<p><b class="r">${where(x.g)}</b>　3回のうち${x.passes.size}回で間違い（計${x.n}回）</p>`).join(""):`<p>くり返し間違える所はありませんでした</p>`);
+  const cards=$("cards");cards.querySelectorAll(".card.new").forEach(x=>x.classList.remove("new"));cards.prepend(c);$("fbempty").hidden=true;$("fb").scrollTop=0;$("fb").scrollLeft=0}
 function finishPass(){emit(curPh);
+  if(mode==="follow"&&CFG.judge!=="loose"&&CFG.rep&&pass%3===0){emitHot();errStat={}}
   if(CFG.rep&&practicing){pass++;$("rep").textContent=`反復 ON・${pass}回目`;
     setTimeout(()=>{if(practicing)resetPass(0)},mode==="tempo"?600:300)}
   else stopPractice("最後まで弾きました。")}
@@ -472,10 +481,16 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
     L.push(`<b class="r">${HN[w.exp.hand]}</b> ${where(w.g)}：${nm(w.exp.p,w.g.m)} のところで ${same?"オクターブ違いの ":""}${nm(w.p,w.g.m)}`)}
   const seen=new Set();
   for(const x of r.miss){const k=x.g.m+":"+x.n.p;if(seen.has(k))continue;seen.add(k);L.push(`<b class="r">${HN[x.n.hand]}</b> ${where(x.g)}の ${nm(x.n.p,x.g.m)} が抜けました`)}
-  for(const s of r.stop)L.push(`<b>止まり</b> ${where(s.g)}の前で${s.gap.toFixed(1)}秒止まりました`);
+  const strict=mode==="follow"&&CFG.judge!=="loose"; /* 厳しめでは音だけを指摘し、テンポや止まりは指摘しない */
+  if(!strict)for(const s of r.stop)L.push(`<b>止まり</b> ${where(s.g)}の前で${s.gap.toFixed(1)}秒止まりました`);
   const bpm=Math.round(60/spbAt(seq[ph*plen]));
-  if(mode==="follow"&&r.gtimes.length>=4){let e=0,a=0;for(const [x,y] of r.gtimes){if(y>Math.max(1.2,3*x))continue;e+=x;a+=y}
-    if(a>0){const est=Math.round(bpm*e/a);if(Math.abs(est-bpm)/bpm>.08)L.push(`<b>テンポ</b> ♩≈${est}（楽譜は${bpm}）`)}}
+  if(!strict&&mode==="follow"&&r.gtimes.length>=4){let e=0,a=0;for(const [x,y] of r.gtimes){if(y>Math.max(1.2,3*x))continue;e+=x;a+=y}
+    if(a>0){const est=Math.round(bpm*e/a);if(Math.abs(est-bpm)/bpm>.08)L.push(`<b>テンポ</b> ♩≈${est}（楽譜は${bpm}）`);
+      /* 拍のずれ：自分のテンポに直して、音と音の間が楽譜の長さから1/4拍以上ずれた所（大きい順に2つまで） */
+      const k=a/e,spb=60/est,dev=[];
+      for(const [x,y,g] of r.gtimes){if(y>Math.max(1.2,3*x))continue;const d=(y-x*k)/spb;if(Math.abs(d)>=.25)dev.push({g,d})}
+      dev.sort((p,q)=>Math.abs(q.d)-Math.abs(p.d));
+      for(const v of dev.slice(0,2))L.push(`<b>拍</b> ${where(v.g)}が${v.d<0?"早く":"遅れて"}入りました（約${Math.abs(v.d).toFixed(1).replace(/\.0$/,"")}拍）`)}}
   if(mode==="tempo"&&r.tim.length>=4){const avg=r.tim.reduce((a,b)=>a+b,0)/r.tim.length;
     if(avg<-.05)L.push(`<b>テンポ</b> 全体に少し早め（平均${Math.round(-avg*1000)}ミリ秒）`);else if(avg>.05)L.push(`<b>テンポ</b> 全体に少し遅れ気味（平均${Math.round(avg*1000)}ミリ秒）`)}
   const shown=L.slice(0,5);if(L.length>5)shown.push(`ほか${L.length-5}件`);
