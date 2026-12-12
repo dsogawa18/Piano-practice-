@@ -168,6 +168,13 @@ aside h2{margin:0;font-size:17px}
 <div class="ov" id="setov" hidden>
   <div class="sheet" role="dialog" aria-label="設定">
     <h2>設定</h2>
+    <div class="srow" style="flex-wrap:wrap">
+      <div style="flex:1;min-width:220px"><b>「弾いた所で」の進み方</b><div class="w">厳しめ：今の場所の音を全部弾くまで進みません。余計な音が混ざった時も、その和音を弾き直すまで進みません。<br>ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます（抜けた音は○で出ます）。</div></div>
+      <div class="seg" id="judge" role="group" aria-label="「弾いた所で」の進み方">
+        <button data-j="strict" aria-pressed="true">厳しめ</button>
+        <button data-j="loose" aria-pressed="false">ゆるめ</button>
+      </div>
+    </div>
     <div class="srow">
       <div style="flex:1"><b>鍵盤の端で操作する</b><div class="w">オンにすると、下の鍵盤は演奏ではなく操作として扱います。画面のボタンはどちらでも使えます。</div></div>
       <button class="tg" id="keyops" aria-pressed="true" aria-label="鍵盤の端で操作する"></button>
@@ -207,7 +214,7 @@ const HN={R:"右手",L:"左手"};
 /* ---------- 設定 ---------- */
 const ACTS=[["restart","区間の頭に戻る"],["prev","前の段へ"],["next","次の段へ"],["toggle","練習の開始／停止"],["demo","お手本の再生／停止"],["none","何もしない"]];
 const KEYS=[[21,"ラ（A0）","いちばん左の白鍵"],[22,"シ♭（A♯0）","いちばん左の黒鍵"],[23,"シ（B0）","左から2つめの白鍵"],[108,"ド（C8）","いちばん右の白鍵"]];
-let CFG={keyOps:true,map:{21:"restart",22:"prev",23:"next",108:"toggle"},mode:"follow",hand:"B",last:null,rep:true};
+let CFG={keyOps:true,map:{21:"restart",22:"prev",23:"next",108:"toggle"},mode:"follow",hand:"B",last:null,rep:true,judge:"strict"};
 try{const c=JSON.parse(localStorage.getItem("pp-cfg")||"null");if(c)CFG=Object.assign(CFG,c,{map:Object.assign(CFG.map,c.map||{})})}catch(e){}
 const saveCfg=()=>{try{localStorage.setItem("pp-cfg",JSON.stringify(CFG))}catch(e){}};
 
@@ -382,7 +389,7 @@ function startPractice(){
   $("go").textContent="■ 練習を止める";$("go").classList.add("on");
 }
 function resetPass(startIdx){
-  gi=startIdx;syncIdx=startIdx;recs={};lastDone=0;firstHit=null;
+  clearTimeout(settle);settle=0;gi=startIdx;syncIdx=startIdx;recs={};lastDone=0;firstHit=null;
   for(const g of G){g.first=null;g.done=null;for(const n of g.notes)n.st=0}
   for(let i=0;i<startIdx;i++)G[i].skip=true;for(let i=startIdx;i<G.length;i++)G[i].skip=false;
   curPh=phraseOf(G[startIdx].si);clearPh(curPh);
@@ -398,16 +405,31 @@ let curPh=0;
 const R=ph=>recs[ph]||(recs[ph]=newRec());
 
 /* 弾いた所で進むモード */
-/* 今の場所の音（同時に弾く音）を全部弾いた時だけ次へ進む。先の音を弾いても飛ばない */
+/* 厳しめ：今の場所の音（同時に弾く音）を全部弾いた時だけ次へ進む。先の音を弾いても飛ばない
+   ゆるめ：今の和音を1音でも弾いていて、次の場所の音が来たら、残りは抜けとして次へ進む */
 function followNote(p,t){
   const g=G[gi];if(!g)return;
   const pend=g.notes.find(n=>n.p===p&&n.st===0);
   if(pend){hit(gi,pend,t);return}
   if(g.notes.some(n=>n.p===p)||(gi>0&&G[gi-1].notes.some(n=>n.p===p)))return; /* 弾き直しは気にしない */
+  if(otherHand(g,p))return; /* 片手の練習中に、もう片方の手の音を弾いても気にしない */
+  if(CFG.judge!=="loose"){wrongNote(g,p);redo(g);return}
+  const nx=G[gi+1],nh=nx&&nx.notes.find(n=>n.p===p&&n.st===0);
+  if(CFG.judge==="loose"&&nh&&g.notes.some(n=>n.st===1)){
+    for(const n of g.notes)if(n.st===0){n.st=2;R(phraseOf(g.si)).miss.push({g,n});addMark(g.m,g.x,"miss",nm(n.p,g.m)+" 抜け",phraseOf(g.si))}
+    gi++;checkPhrase();hit(gi,nh,t);return}
   wrongNote(g,p);
 }
+/* 厳しめ：余計な音が混ざったら、その和音は弾き直し。和音がそろってから少し（0.06秒）待ち、その間に余計な音が来ても弾き直し */
+let settle=0;
+function otherHand(g,p){if(CFG.hand==="B")return false;const h=CFG.hand==="L"?1:0;const ms=[g.m,nextMeasure(g.m)].filter(m=>m>=0);
+  return ms.some(m=>S.N[m].some(n=>n[2]===p&&n[3]!==h))}
+function redo(g){clearTimeout(settle);settle=0;for(const n of g.notes)n.st=0;g.first=null;say("余計な音が入りました。この和音をもう一度弾いてください。")}
 function hit(i,n,t){n.st=1;const g=G[i];if(g.first==null)g.first=t;
   if(g.notes.every(x=>x.st!==0)){
+    if(CFG.judge!=="loose"){clearTimeout(settle);settle=setTimeout(()=>{settle=0;if(practicing&&gi===i&&g.notes.every(x=>x.st!==0))advance(i,t)},60);return}
+    advance(i,t)}}
+function advance(i,t){const g=G[i];{
     const prev=G[i-1];
     if(prev&&prev.done!=null&&!prev.skip){const gap=g.first-prev.done,exp=g.t-prev.t;R(phraseOf(g.si)).gtimes.push([exp,g.first-prev.first]);
       if(gap>Math.max(1.2,3*exp))R(phraseOf(g.si)).stop.push({g,gap})}
@@ -525,6 +547,7 @@ function stopAll(){stopPractice();stopDemo()}
 function seg(id,key,val,fn){const bs=[...$(id).querySelectorAll("button")];const set=v=>bs.forEach(b=>b.setAttribute("aria-pressed",b.dataset[key]===v));set(val);
   bs.forEach(b=>b.onclick=()=>{set(b.dataset[key]);fn(b.dataset[key])})}
 seg("mode","v",CFG.mode,v=>{stopAll();mode=CFG.mode=v;saveCfg();say(v==="follow"?"弾いた所に合わせて進むモードです。":"楽譜のテンポで進むモードです。最初の音を弾くと動き始めます。")});
+seg("judge","j",CFG.judge,v=>{CFG.judge=v;saveCfg();say(v==="strict"?"厳しめ：今の場所の音を全部弾くまで進みません。":"ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます。")});
 seg("hands","h",CFG.hand,v=>{const d=demoOn;stopAll();CFG.hand=v;saveCfg();build();showIdle();if(d)startDemo()});
 const repUI=()=>{$("rep").setAttribute("aria-pressed",CFG.rep);$("rep").textContent=CFG.rep?"反復 ON":"反復 OFF"};repUI();
 $("rep").onclick=()=>{CFG.rep=!CFG.rep;saveCfg();repUI()};
