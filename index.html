@@ -382,7 +382,7 @@ function startPractice(){
   $("go").textContent="■ 練習を止める";$("go").classList.add("on");
 }
 function resetPass(startIdx){
-  gi=startIdx;syncIdx=startIdx;recs={};lastDone=0;firstHit=null;
+  gi=startIdx;syncIdx=startIdx;recs={};cand=null;lastDone=0;firstHit=null;
   for(const g of G){g.first=null;g.done=null;for(const n of g.notes)n.st=0}
   for(let i=0;i<startIdx;i++)G[i].skip=true;for(let i=startIdx;i<G.length;i++)G[i].skip=false;
   curPh=phraseOf(G[startIdx].si);clearPh(curPh);
@@ -398,14 +398,28 @@ let curPh=0;
 const R=ph=>recs[ph]||(recs[ph]=newRec());
 
 /* 弾いた所で進むモード */
+/* 先の音に飛ぶのは、はっきりした時だけ：
+   ・今の和音を途中まで弾いていて、次の和音の音が来た → 残りは抜けとして次へ
+   ・それ以外で先（3つ先まで）の音が来た → すぐには飛ばず「候補」にし、次の音も先の続きなら飛ぶ。
+     次の音が今の場所の音なら、候補は弾き間違いとして扱う */
+let cand=null;
+function aheadOf(from,p){for(let k=1;k<=3&&from+k<G.length;k++){const h=G[from+k].notes.find(n=>n.p===p&&n.st===0);if(h)return {i:from+k,n:h}}return null}
+function jumpTo(i,t){for(let j=gi;j<i;j++)for(const n of G[j].notes)if(n.st===0){n.st=2;R(phraseOf(G[j].si)).miss.push({g:G[j],n});addMark(G[j].m,G[j].x,"miss",nm(n.p,G[j].m)+" 抜け",phraseOf(G[j].si))}
+  gi=i;checkPhrase()}
 function followNote(p,t){
   const g=G[gi];if(!g)return;
   const pend=g.notes.find(n=>n.p===p&&n.st===0);
-  if(pend){hit(gi,pend,t);return}
+  if(pend){if(cand){wrongNote(G[gi],cand.p);cand=null}hit(gi,pend,t);return}
   if(g.notes.some(n=>n.p===p)||(gi>0&&G[gi-1].notes.some(n=>n.p===p)))return; /* 弾き直しは気にしない */
-  for(let k=1;k<=3&&gi+k<G.length;k++){const h=G[gi+k].notes.find(n=>n.p===p&&n.st===0);
-    if(h){for(let j=gi;j<gi+k;j++)for(const n of G[j].notes)if(n.st===0){n.st=2;R(phraseOf(G[j].si)).miss.push({g:G[j],n});addMark(G[j].m,G[j].x,"miss",nm(n.p,G[j].m)+" 抜け",phraseOf(G[j].si))}
-      gi=gi+k;checkPhrase();hit(gi,h,t);return}}
+  if(cand){const c=cand;cand=null;
+    /* 候補の場所（またはその少し先）に続く音なら、そこまで飛ぶ */
+    const same=G[c.i].notes.find(n=>n.p===p&&n.st===0),nx=same?{i:c.i,n:same}:aheadOf(c.i,p);
+    if(nx&&nx.i-c.i<=2){jumpTo(c.i,t);hit(c.i,c.n,c.t);if(practicing&&G[nx.i]&&nx.n.st===0){if(nx.i>gi)jumpTo(nx.i,t);hit(nx.i,nx.n,t)}return}
+    wrongNote(g,c.p)}
+  const a=aheadOf(gi,p);
+  if(a){const started=g.notes.some(n=>n.st===1);
+    if(a.i===gi+1&&started){jumpTo(a.i,t);hit(a.i,a.n,t);return}
+    cand={p,t,i:a.i,n:a.n};return}
   wrongNote(g,p);
 }
 function hit(i,n,t){n.st=1;const g=G[i];if(g.first==null)g.first=t;
