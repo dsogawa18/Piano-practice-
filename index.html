@@ -260,6 +260,7 @@ $("file").onchange=async e=>{const files=[...e.target.files];e.target.value="";l
 /* ---------- 楽譜 ---------- */
 let S=null,N=0,ROWS=[],rowOf=[],rowEls=[],rects=[],markG=[],from=1,to=1,urls=[];
 const PADT=60,PADB=14;
+const tagY=m=>{const r=ROWS[rowOf[m]];return Math.max(S.M[m][2]-34,r.top+24)};
 function anchorsX(m,beat){const sg=S.M[m][5];let x=sg[0][1];
   for(let j=0;j<sg.length-1;j++)if(beat>=sg[j][0]){const d=sg[j+1][0]-sg[j][0];x=sg[j][1]+(sg[j+1][1]-sg[j][1])*(d>0?Math.min(1,(beat-sg[j][0])/d):0)}
   return x}
@@ -278,11 +279,17 @@ async function choose(id){
   ROWS.sort((a,b)=>a.y0-b.y0);ROWS.forEach((r,k)=>r.ms.forEach(m=>rowOf[m]=k));
   const paper=document.createElement("div");paper.className="paper";
   rowEls=[];rects=[];markG=[];
-  ROWS.forEach((r,k)=>{const top=r.y0-PADT,h=r.y1-r.y0+PADT+PADB;
+  /* 段の切り取り：となりの段とのすき間の真ん中で切る（重なりも欠けも出ない）。ページの境目があればそこで切る */
+  const pgOf=y=>S.pages.find(([,py,ph])=>y>=py&&y<py+ph)||S.pages[0];
+  ROWS.forEach((r,k)=>{const nx=ROWS[k+1];const pg=pgOf(r.y0),pe=pg[1]+pg[2];
+    if(nx&&nx.y0<pe){const gap=nx.y0-r.y1;r.bot=r.y1+Math.max(PADB,gap/2);nx.top=r.bot}
+    else r.bot=Math.min(pe,r.y1+Math.max(PADB,(k>0?r.y0-ROWS[k-1].y1:120)/2));
+    if(r.top==null)r.top=Math.max(pg[1],r.y0-Math.max(PADT,nx&&nx.y0<pe?(nx.y0-r.y1)/2:PADT))});
+  ROWS.forEach((r,k)=>{const top=r.top,h=r.bot-r.top;
     const el=svg("svg",{class:"row",viewBox:`0 ${top} ${S.W} ${h}`,"aria-label":`${r.ms[0]+1}小節からの段`},paper);
     for(const [src,py,ph] of S.pages){if(py+ph<top||py>top+h)continue;const im=svg("image",{x:0,y:py,width:S.W,height:ph,preserveAspectRatio:"none"},el);const hu=imgURL[src]||"";im.setAttribute("href",hu);im.setAttributeNS("http://www.w3.org/1999/xlink","xlink:href",hu)}
     for(const m of r.ms){const M=S.M[m];const rc=svg("rect",{class:"m","data-m":m+1,x:M[0],y:M[2],width:M[1]-M[0],height:M[3]-M[2]},el);rects[m]=rc;
-      svg("text",{x:M[0]+6,y:M[2]-34,class:"tag",fill:"#8a8a8a"},el).textContent=m+1}
+      svg("text",{x:M[0]+6,y:tagY(m),class:"tag",fill:"#8a8a8a"},el).textContent=m+1}
     el.dataset.h=h;el.setAttribute("width","100%");markG[k]=svg("g",{class:"mk"},el);rowEls.push(el)});
   const sc=$("score");sc.textContent="";sc.appendChild(paper);sizeRows();
   for(const s of [$("from"),$("to")]){s.length=0;for(let i=1;i<=N;i++)s.add(new Option(i,i))}
@@ -328,10 +335,10 @@ function setPos(m,x,next){
   else{const k=rowOf[m],M=S.M[m];rects[m].classList.add("now");
     if(cursor.parentNode!==rowEls[k]){rowEls[k].appendChild(cursor);rowEls[k].appendChild(nowTag)}
     cursor.setAttribute("x1",x);cursor.setAttribute("x2",x);cursor.setAttribute("y1",M[2]+6);cursor.setAttribute("y2",M[3]-6);cursor.setAttribute("visibility","visible");
-    nowTag.setAttribute("x",M[1]-6);nowTag.setAttribute("y",M[2]-34);nowTag.setAttribute("text-anchor","end");nowTag.textContent="いまここ";
+    nowTag.setAttribute("x",M[1]-6);nowTag.setAttribute("y",tagY(m));nowTag.setAttribute("text-anchor","end");nowTag.textContent="いまここ";
     if(k!==curRow){curRow=k;rowEls.forEach((el,i)=>el.classList.toggle("past",i<k));scrollToRow(k)}}
   if(next>=0&&next!==m){const k2=rowOf[next],M2=S.M[next];rects[next].classList.add("next");rowEls[k2].appendChild(nextTag);
-    nextTag.setAttribute("x",M2[1]-6);nextTag.setAttribute("y",M2[2]-34);nextTag.setAttribute("text-anchor","end");nextTag.textContent="次"}
+    nextTag.setAttribute("x",M2[1]-6);nextTag.setAttribute("y",tagY(next));nextTag.setAttribute("text-anchor","end");nextTag.textContent="次"}
   else nextTag.textContent="";
   if(m<0&&next>=0){const k=rowOf[next];if(k!==curRow){curRow=k;rowEls.forEach((el,i)=>el.classList.toggle("past",i<k));scrollToRow(k,!practicing&&!demoOn)}}}
 function showIdle(){if(!S)return;curRow=-1;setPos(-1,0,seq[0]??from-1)}
@@ -375,7 +382,7 @@ function startPractice(){
   $("go").textContent="■ 練習を止める";$("go").classList.add("on");
 }
 function resetPass(startIdx){
-  gi=startIdx;syncIdx=startIdx;recs={};lastDone=0;firstHit=null;
+  gi=startIdx;syncIdx=startIdx;recs={};cand=null;lastDone=0;firstHit=null;
   for(const g of G){g.first=null;g.done=null;for(const n of g.notes)n.st=0}
   for(let i=0;i<startIdx;i++)G[i].skip=true;for(let i=startIdx;i<G.length;i++)G[i].skip=false;
   curPh=phraseOf(G[startIdx].si);clearPh(curPh);
@@ -391,14 +398,28 @@ let curPh=0;
 const R=ph=>recs[ph]||(recs[ph]=newRec());
 
 /* 弾いた所で進むモード */
+/* 先の音に飛ぶのは、はっきりした時だけ：
+   ・今の和音を途中まで弾いていて、次の和音の音が来た → 残りは抜けとして次へ
+   ・それ以外で先（3つ先まで）の音が来た → すぐには飛ばず「候補」にし、次の音も先の続きなら飛ぶ。
+     次の音が今の場所の音なら、候補は弾き間違いとして扱う */
+let cand=null;
+function aheadOf(from,p){for(let k=1;k<=3&&from+k<G.length;k++){const h=G[from+k].notes.find(n=>n.p===p&&n.st===0);if(h)return {i:from+k,n:h}}return null}
+function jumpTo(i,t){for(let j=gi;j<i;j++)for(const n of G[j].notes)if(n.st===0){n.st=2;R(phraseOf(G[j].si)).miss.push({g:G[j],n});addMark(G[j].m,G[j].x,"miss",nm(n.p,G[j].m)+" 抜け",phraseOf(G[j].si))}
+  gi=i;checkPhrase()}
 function followNote(p,t){
   const g=G[gi];if(!g)return;
   const pend=g.notes.find(n=>n.p===p&&n.st===0);
-  if(pend){hit(gi,pend,t);return}
+  if(pend){if(cand){wrongNote(G[gi],cand.p);cand=null}hit(gi,pend,t);return}
   if(g.notes.some(n=>n.p===p)||(gi>0&&G[gi-1].notes.some(n=>n.p===p)))return; /* 弾き直しは気にしない */
-  for(let k=1;k<=3&&gi+k<G.length;k++){const h=G[gi+k].notes.find(n=>n.p===p&&n.st===0);
-    if(h){for(let j=gi;j<gi+k;j++)for(const n of G[j].notes)if(n.st===0){n.st=2;R(phraseOf(G[j].si)).miss.push({g:G[j],n});addMark(G[j].m,G[j].x,"miss",nm(n.p,G[j].m)+" 抜け",phraseOf(G[j].si))}
-      gi=gi+k;checkPhrase();hit(gi,h,t);return}}
+  if(cand){const c=cand;cand=null;
+    /* 候補の場所（またはその少し先）に続く音なら、そこまで飛ぶ */
+    const same=G[c.i].notes.find(n=>n.p===p&&n.st===0),nx=same?{i:c.i,n:same}:aheadOf(c.i,p);
+    if(nx&&nx.i-c.i<=2){jumpTo(c.i,t);hit(c.i,c.n,c.t);if(practicing&&G[nx.i]&&nx.n.st===0){if(nx.i>gi)jumpTo(nx.i,t);hit(nx.i,nx.n,t)}return}
+    wrongNote(g,c.p)}
+  const a=aheadOf(gi,p);
+  if(a){const started=g.notes.some(n=>n.st===1);
+    if(a.i===gi+1&&started){jumpTo(a.i,t);hit(a.i,a.n,t);return}
+    cand={p,t,i:a.i,n:a.n};return}
   wrongNote(g,p);
 }
 function hit(i,n,t){n.st=1;const g=G[i];if(g.first==null)g.first=t;
