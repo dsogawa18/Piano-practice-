@@ -168,6 +168,13 @@ aside h2{margin:0;font-size:17px}
 <div class="ov" id="setov" hidden>
   <div class="sheet" role="dialog" aria-label="設定">
     <h2>設定</h2>
+    <div class="srow" style="flex-wrap:wrap">
+      <div style="flex:1;min-width:220px"><b>「弾いた所で」の進み方</b><div class="w">厳しめ：今の場所の音を全部弾くまで進みません。<br>ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます（抜けた音は○で出ます）。</div></div>
+      <div class="seg" id="judge" role="group" aria-label="「弾いた所で」の進み方">
+        <button data-j="strict" aria-pressed="true">厳しめ</button>
+        <button data-j="loose" aria-pressed="false">ゆるめ</button>
+      </div>
+    </div>
     <div class="srow">
       <div style="flex:1"><b>鍵盤の端で操作する</b><div class="w">オンにすると、下の鍵盤は演奏ではなく操作として扱います。画面のボタンはどちらでも使えます。</div></div>
       <button class="tg" id="keyops" aria-pressed="true" aria-label="鍵盤の端で操作する"></button>
@@ -207,7 +214,7 @@ const HN={R:"右手",L:"左手"};
 /* ---------- 設定 ---------- */
 const ACTS=[["restart","区間の頭に戻る"],["prev","前の段へ"],["next","次の段へ"],["toggle","練習の開始／停止"],["demo","お手本の再生／停止"],["none","何もしない"]];
 const KEYS=[[21,"ラ（A0）","いちばん左の白鍵"],[22,"シ♭（A♯0）","いちばん左の黒鍵"],[23,"シ（B0）","左から2つめの白鍵"],[108,"ド（C8）","いちばん右の白鍵"]];
-let CFG={keyOps:true,map:{21:"restart",22:"prev",23:"next",108:"toggle"},mode:"follow",hand:"B",last:null,rep:true};
+let CFG={keyOps:true,map:{21:"restart",22:"prev",23:"next",108:"toggle"},mode:"follow",hand:"B",last:null,rep:true,judge:"strict"};
 try{const c=JSON.parse(localStorage.getItem("pp-cfg")||"null");if(c)CFG=Object.assign(CFG,c,{map:Object.assign(CFG.map,c.map||{})})}catch(e){}
 const saveCfg=()=>{try{localStorage.setItem("pp-cfg",JSON.stringify(CFG))}catch(e){}};
 
@@ -398,12 +405,17 @@ let curPh=0;
 const R=ph=>recs[ph]||(recs[ph]=newRec());
 
 /* 弾いた所で進むモード */
-/* 今の場所の音（同時に弾く音）を全部弾いた時だけ次へ進む。先の音を弾いても飛ばない */
+/* 厳しめ：今の場所の音（同時に弾く音）を全部弾いた時だけ次へ進む。先の音を弾いても飛ばない
+   ゆるめ：今の和音を1音でも弾いていて、次の場所の音が来たら、残りは抜けとして次へ進む */
 function followNote(p,t){
   const g=G[gi];if(!g)return;
   const pend=g.notes.find(n=>n.p===p&&n.st===0);
   if(pend){hit(gi,pend,t);return}
   if(g.notes.some(n=>n.p===p)||(gi>0&&G[gi-1].notes.some(n=>n.p===p)))return; /* 弾き直しは気にしない */
+  const nx=G[gi+1],nh=nx&&nx.notes.find(n=>n.p===p&&n.st===0);
+  if(CFG.judge==="loose"&&nh&&g.notes.some(n=>n.st===1)){
+    for(const n of g.notes)if(n.st===0){n.st=2;R(phraseOf(g.si)).miss.push({g,n});addMark(g.m,g.x,"miss",nm(n.p,g.m)+" 抜け",phraseOf(g.si))}
+    gi++;checkPhrase();hit(gi,nh,t);return}
   wrongNote(g,p);
 }
 function hit(i,n,t){n.st=1;const g=G[i];if(g.first==null)g.first=t;
@@ -525,6 +537,7 @@ function stopAll(){stopPractice();stopDemo()}
 function seg(id,key,val,fn){const bs=[...$(id).querySelectorAll("button")];const set=v=>bs.forEach(b=>b.setAttribute("aria-pressed",b.dataset[key]===v));set(val);
   bs.forEach(b=>b.onclick=()=>{set(b.dataset[key]);fn(b.dataset[key])})}
 seg("mode","v",CFG.mode,v=>{stopAll();mode=CFG.mode=v;saveCfg();say(v==="follow"?"弾いた所に合わせて進むモードです。":"楽譜のテンポで進むモードです。最初の音を弾くと動き始めます。")});
+seg("judge","j",CFG.judge,v=>{CFG.judge=v;saveCfg();say(v==="strict"?"厳しめ：今の場所の音を全部弾くまで進みません。":"ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます。")});
 seg("hands","h",CFG.hand,v=>{const d=demoOn;stopAll();CFG.hand=v;saveCfg();build();showIdle();if(d)startDemo()});
 const repUI=()=>{$("rep").setAttribute("aria-pressed",CFG.rep);$("rep").textContent=CFG.rep?"反復 ON":"反復 OFF"};repUI();
 $("rep").onclick=()=>{CFG.rep=!CFG.rep;saveCfg();repUI()};
