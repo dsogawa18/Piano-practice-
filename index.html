@@ -169,7 +169,7 @@ aside h2{margin:0;font-size:17px}
   <div class="sheet" role="dialog" aria-label="設定">
     <h2>設定</h2>
     <div class="srow" style="flex-wrap:wrap">
-      <div style="flex:1;min-width:220px"><b>「弾いた所で」の進み方</b><div class="w">厳しめ：今の場所の音を全部弾くまで進みません。<br>ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます（抜けた音は○で出ます）。</div></div>
+      <div style="flex:1;min-width:220px"><b>「弾いた所で」の進み方</b><div class="w">厳しめ：今の場所の音を全部弾くまで進みません。余計な音が混ざった時も、その和音を弾き直すまで進みません。<br>ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます（抜けた音は○で出ます）。</div></div>
       <div class="seg" id="judge" role="group" aria-label="「弾いた所で」の進み方">
         <button data-j="strict" aria-pressed="true">厳しめ</button>
         <button data-j="loose" aria-pressed="false">ゆるめ</button>
@@ -389,7 +389,7 @@ function startPractice(){
   $("go").textContent="■ 練習を止める";$("go").classList.add("on");
 }
 function resetPass(startIdx){
-  gi=startIdx;syncIdx=startIdx;recs={};lastDone=0;firstHit=null;
+  clearTimeout(settle);settle=0;gi=startIdx;syncIdx=startIdx;recs={};lastDone=0;firstHit=null;
   for(const g of G){g.first=null;g.done=null;for(const n of g.notes)n.st=0}
   for(let i=0;i<startIdx;i++)G[i].skip=true;for(let i=startIdx;i<G.length;i++)G[i].skip=false;
   curPh=phraseOf(G[startIdx].si);clearPh(curPh);
@@ -412,14 +412,24 @@ function followNote(p,t){
   const pend=g.notes.find(n=>n.p===p&&n.st===0);
   if(pend){hit(gi,pend,t);return}
   if(g.notes.some(n=>n.p===p)||(gi>0&&G[gi-1].notes.some(n=>n.p===p)))return; /* 弾き直しは気にしない */
+  if(otherHand(g,p))return; /* 片手の練習中に、もう片方の手の音を弾いても気にしない */
+  if(CFG.judge!=="loose"){wrongNote(g,p);redo(g);return}
   const nx=G[gi+1],nh=nx&&nx.notes.find(n=>n.p===p&&n.st===0);
   if(CFG.judge==="loose"&&nh&&g.notes.some(n=>n.st===1)){
     for(const n of g.notes)if(n.st===0){n.st=2;R(phraseOf(g.si)).miss.push({g,n});addMark(g.m,g.x,"miss",nm(n.p,g.m)+" 抜け",phraseOf(g.si))}
     gi++;checkPhrase();hit(gi,nh,t);return}
   wrongNote(g,p);
 }
+/* 厳しめ：余計な音が混ざったら、その和音は弾き直し。和音がそろってから少し（0.06秒）待ち、その間に余計な音が来ても弾き直し */
+let settle=0;
+function otherHand(g,p){if(CFG.hand==="B")return false;const h=CFG.hand==="L"?1:0;const ms=[g.m,nextMeasure(g.m)].filter(m=>m>=0);
+  return ms.some(m=>S.N[m].some(n=>n[2]===p&&n[3]!==h))}
+function redo(g){clearTimeout(settle);settle=0;for(const n of g.notes)n.st=0;g.first=null;say("余計な音が入りました。この和音をもう一度弾いてください。")}
 function hit(i,n,t){n.st=1;const g=G[i];if(g.first==null)g.first=t;
   if(g.notes.every(x=>x.st!==0)){
+    if(CFG.judge!=="loose"){clearTimeout(settle);settle=setTimeout(()=>{settle=0;if(practicing&&gi===i&&g.notes.every(x=>x.st!==0))advance(i,t)},60);return}
+    advance(i,t)}}
+function advance(i,t){const g=G[i];{
     const prev=G[i-1];
     if(prev&&prev.done!=null&&!prev.skip){const gap=g.first-prev.done,exp=g.t-prev.t;R(phraseOf(g.si)).gtimes.push([exp,g.first-prev.first]);
       if(gap>Math.max(1.2,3*exp))R(phraseOf(g.si)).stop.push({g,gap})}
