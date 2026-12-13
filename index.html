@@ -373,7 +373,9 @@ function build(){
     for(const n of S.N[m]){if(n[4])continue;if(hf>=0&&n[3]!==hf)continue;const key=Math.round(n[0]*1000);
       (by[key]=by[key]||[]).push({p:n[2],hand:n[3]?"L":"R",st:0})}
     Object.keys(by).map(Number).sort((a,b)=>a-b).forEach(k=>{const beat=k/1000;
-      const notes=by[k],hx={};if(notes.some(n=>n.hand==="R"))hx.R=handX(m,beat,0);if(notes.some(n=>n.hand==="L"))hx.L=handX(m,beat,1);
+      const all=by[k],hx={};if(all.some(n=>n.hand==="R"))hx.R=handX(m,beat,0);if(all.some(n=>n.hand==="L"))hx.L=handX(m,beat,1);
+      /* 同じ高さの音が楽譜に2つ重なっていても（2声部・両手で同じ音）、鍵盤は1つなので1音として扱う */
+      const notes=all.filter((n,i)=>all.findIndex(x=>x.p===n.p)===i);
       G.push({si,m,beat,t:t+beat*spb,x:anchorsX(m,beat),hx,notes})});
     t+=S.M[m][4]*spb});
   segT.push(t);total=t;
@@ -570,7 +572,7 @@ async function startDemo(){if(!S)return;stopPractice();
   try{await ensureAudio()}catch(e){say("音を出せませんでした。もう一度押してください。");return}
   build();const hv=CFG.hand==="B"?-1:CFG.hand==="L"?1:0;dq=[];
   seq.forEach((m,i)=>{const spb=spbAt(m);for(const n of S.N[m]){if(hv>=0&&n[3]!==hv)continue;if(n[4]&&i>0&&seq[i-1]===m-1)continue;
-    const tt=segT[i]+n[0]*spb;if(tt>=total)continue;dq.push({t:tt,dur:Math.min(n[1]*spb,total-tt),p:n[2],v:n[5]!=null?n[5]:.65})}});
+    const tt=segT[i]+n[0]*spb;if(tt>=total)continue;if(dq.some(q=>q.p===n[2]&&Math.abs(q.t-tt)<1e-6))continue;dq.push({t:tt,dur:Math.min(n[1]*spb,total-tt),p:n[2],v:n[5]!=null?n[5]:.65})}});
   dq.sort((a,b)=>a.t-b.t);dqi=0;dt0=ctx.currentTime+.15;demoOn=true;$("demo").textContent="■ 止める";
   say(`${from===1&&to===N?"全体":from+"〜"+to+"小節"}のお手本を${{R:"右手",L:"左手",B:"両手"}[CFG.hand]}で再生中`);
   dtimer=setInterval(pump,25);pump();draf=requestAnimationFrame(dtick)}
