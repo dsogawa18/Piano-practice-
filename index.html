@@ -273,6 +273,8 @@ const tagY=m=>{const r=ROWS[rowOf[m]];return Math.max(S.M[m][2]-34,r.top+24)};
 function anchorsX(m,beat){const sg=S.M[m][5];let x=sg[0][1];
   for(let j=0;j<sg.length-1;j++)if(beat>=sg[j][0]){const d=sg[j+1][0]-sg[j][0];x=sg[j][1]+(sg[j+1][1]-sg[j][1])*(d>0?Math.min(1,(beat-sg[j][0])/d):0)}
   return x}
+/* 右手(0)・左手(1)それぞれの音符の位置。曲データに手ごとの位置（M[6]）があればそれを使う */
+function handX(m,beat,h){const hs=S.M[m][6];if(hs)for(const e of hs)if(Math.abs(e[0]-beat)<1e-3&&e[1+h]!=null)return e[1+h];return anchorsX(m,beat)}
 function dataURLtoURL(u){try{const [h,b]=u.split(",");const mime=h.slice(5).split(";")[0];const bin=atob(b);const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([a],{type:mime}))}catch(e){return u}}
 async function choose(id){
   stopAll();
@@ -304,6 +306,7 @@ async function choose(id){
   for(const s of [$("from"),$("to")]){s.length=0;for(let i=1;i<=N;i++)s.add(new Option(i,i))}
   {const s=$("sect");s.length=0;s.add(new Option("パートを選ぶ",""));for(const [nm,a,b] of (S.sect||[]))s.add(new Option(`${nm}（${a}〜${b}）`,a+"-"+b));s.hidden=!(S.sect&&S.sect.length)}
   cursor=svg("rect",{class:"cur",x:0,y:0,width:28,height:0,rx:8,visibility:"hidden"});
+  cursor2=svg("rect",{class:"cur",x:0,y:0,width:28,height:0,rx:8,visibility:"hidden"});
   nextTag=svg("text",{class:"tag",fill:"#1d1d1f"});nowTag=svg("text",{class:"tag",fill:"#e0362b"});
   $("cards").textContent="";$("fbempty").hidden=false;
   setRange(1,Math.min(N,4));
@@ -329,7 +332,7 @@ $("whole").onclick=()=>{stopAll();tapState=0;setRange(1,N)};
 $("song").onchange=()=>choose($("song").value);
 
 /* ---------- 位置の表示 ---------- */
-let cursor=null,nextTag=null,nowTag=null,curRow=-1,nowM=-1,nextM=-1;
+let cursor=null,cursor2=null,nextTag=null,nowTag=null,curRow=-1,nowM=-1,nextM=-1;
 /* 段kが見えるようにスクロール。SVGには offsetTop が無いので画面上の位置から計算する。
    soft=true（練習していない時）は、段kがすでに見えていれば動かさない */
 function scrollToRow(k,soft){const el=rowEls[Math.max(0,k-1)],tg=rowEls[k];if(!el)return;const sc=$("score");
@@ -337,13 +340,19 @@ function scrollToRow(k,soft){const el=rowEls[Math.max(0,k-1)],tg=rowEls[k];if(!e
   if(soft&&tg){const r=tg.getBoundingClientRect();if(r.top>=sr.top&&r.bottom<=sr.bottom)return}
   const top=el.getBoundingClientRect().top-sr.top+sc.scrollTop-8;
   sc.scrollTo({top:Math.max(0,top),behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})}
-function setPos(m,x,next){
+/* 帯：hx={R:x,L:x}（弾く手だけ）。右手は上の段、左手は下の段に、それぞれの音符の位置で出す */
+function band(el,x,y,h){el.setAttribute("x",x-14);el.setAttribute("y",y);el.setAttribute("height",Math.max(0,h));el.setAttribute("visibility","visible")}
+function hxNow(m,x){return CFG.hand==="R"?{R:x}:CFG.hand==="L"?{L:x}:null}
+function setPos(m,x,next,hx){
   if(nowM>=0&&rects[nowM])rects[nowM].classList.remove("now");if(nextM>=0&&rects[nextM])rects[nextM].classList.remove("next");
   nowM=m;nextM=next;
-  if(m<0){cursor.setAttribute("visibility","hidden");nowTag.textContent="";}
+  if(m<0){cursor.setAttribute("visibility","hidden");cursor2.setAttribute("visibility","hidden");nowTag.textContent="";}
   else{const k=rowOf[m],M=S.M[m];rects[m].classList.add("now");
-    if(cursor.parentNode!==rowEls[k]){rowEls[k].appendChild(cursor);rowEls[k].appendChild(nowTag)}
-    cursor.setAttribute("x",x-14);cursor.setAttribute("y",M[2]+4);cursor.setAttribute("height",M[3]-M[2]-8);cursor.setAttribute("visibility","visible");
+    if(cursor.parentNode!==rowEls[k]){rowEls[k].appendChild(cursor);rowEls[k].appendChild(cursor2);rowEls[k].appendChild(nowTag)}
+    hx=hx||hxNow(m,x);const mid=(M[2]+M[3])/2;
+    if(!hx){band(cursor,x,M[2]+4,M[3]-M[2]-8);cursor2.setAttribute("visibility","hidden")}
+    else{if(hx.R!=null)band(cursor,hx.R,M[2]+4,mid-M[2]-6);else cursor.setAttribute("visibility","hidden");
+      if(hx.L!=null)band(cursor2,hx.L,mid+2,M[3]-mid-6);else cursor2.setAttribute("visibility","hidden")}
     nowTag.setAttribute("x",M[1]-6);nowTag.setAttribute("y",tagY(m));nowTag.setAttribute("text-anchor","end");nowTag.textContent="いまここ";
     if(k!==curRow){curRow=k;rowEls.forEach((el,i)=>el.classList.toggle("past",i<k));scrollToRow(k)}}
   if(next>=0&&next!==m){const k2=rowOf[next],M2=S.M[next];rects[next].classList.add("next");rowEls[k2].appendChild(nextTag);
@@ -364,7 +373,8 @@ function build(){
     for(const n of S.N[m]){if(n[4])continue;if(hf>=0&&n[3]!==hf)continue;const key=Math.round(n[0]*1000);
       (by[key]=by[key]||[]).push({p:n[2],hand:n[3]?"L":"R",st:0})}
     Object.keys(by).map(Number).sort((a,b)=>a-b).forEach(k=>{const beat=k/1000;
-      G.push({si,m,beat,t:t+beat*spb,x:anchorsX(m,beat),notes:by[k]})});
+      const notes=by[k],hx={};if(notes.some(n=>n.hand==="R"))hx.R=handX(m,beat,0);if(notes.some(n=>n.hand==="L"))hx.L=handX(m,beat,1);
+      G.push({si,m,beat,t:t+beat*spb,x:anchorsX(m,beat),hx,notes})});
     t+=S.M[m][4]*spb});
   segT.push(t);total=t;
   plen=seq.length<=4?seq.length:4;
@@ -397,7 +407,7 @@ function resetPass(startIdx){
   curPh=phraseOf(G[startIdx].si);clearPh(curPh);
   if(mode==="tempo"){waiting=true;cancelAnimationFrame(raf);setPos(-1,0,G[startIdx].m);
     say(`${CFG.rep?pass+"回目：":""}最初の音（${G[startIdx].m+1}小節）を弾くと、楽譜のテンポで進み始めます。`)}
-  else{setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m));say(`${CFG.rep?pass+"回目：":""}${G[gi].m+1}小節から弾いてください。弾いた所に合わせて進みます。`)}
+  else{setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m),G[gi].hx);say(`${CFG.rep?pass+"回目：":""}${G[gi].m+1}小節から弾いてください。弾いた所に合わせて進みます。`)}
 }
 function nextMeasure(m){const i=seq.indexOf(m);return i>=0&&i+1<seq.length?seq[i+1]:-1}
 function stopPractice(msg){if(!practicing)return;practicing=false;waiting=false;cancelAnimationFrame(raf);
@@ -445,7 +455,7 @@ function advance(i,t){const g=G[i];{
       if(gap>Math.max(1.2,3*exp))R(phraseOf(g.si)).stop.push({g,gap})}
     g.done=t;gi=i+1;
     if(gi>=G.length){finishPass();return}
-    checkPhrase();setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m))}}
+    checkPhrase();setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m),G[gi].hx)}}
 function checkPhrase(){const ph=phraseOf(G[Math.min(gi,G.length-1)].si);if(ph!==curPh){emit(curPh);curPh=ph;clearPh(ph)}}
 function wrongNote(g,p){countErr(g);let best=g.notes[0];for(const n of g.notes)if(Math.abs(n.p-p)<Math.abs(best.p-p))best=n;
   R(phraseOf(g.si)).wrong.push({g,p,exp:best});addMark(g.m,g.x,"wrong",nm(p,g.m),phraseOf(g.si))}
