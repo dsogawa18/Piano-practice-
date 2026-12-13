@@ -230,8 +230,9 @@ let CAT={},PASS="";try{PASS=localStorage.getItem("pp-pass")||""}catch(e){}
 const getTxt=async u=>{const r=await fetch(u+"?t="+Date.now());if(!r.ok)throw new Error("HTTP "+r.status+" "+r.url);return r.text()};
 async function loadCatalog(){try{const c=JSON.parse(await getTxt("songs/catalog.json"));CAT={};for(const x of c.songs)CAT[x.id]=x}catch(e){}}
 async function fetchSong(id,pass){const c=CAT[id];const e1=JSON.parse(await getTxt("songs/"+c.file));const j=await decrypt(pass,e1);
-  for(const s of j.songs){MEM[s.id]=s;try{await putSong(s)}catch(e){}}return MEM[id]}
-const getSong=async id=>{if(MEM[id])return MEM[id];try{const d=db&&await tx("readonly",st=>st.get(id));if(d)return d}catch(e){}
+  for(const s of j.songs){s._v=(CAT[s.id]||{}).v||"";MEM[s.id]=s;try{await putSong(s)}catch(e){}}return MEM[id]}
+/* 端末に保存した曲は、サイト側の曲データが新しくなっていたら（版 v が違えば）読み込み直す */
+const getSong=async id=>{if(MEM[id])return MEM[id];try{const d=db&&await tx("readonly",st=>st.get(id));if(d&&(!CAT[id]||!CAT[id].v||d._v===CAT[id].v||!PASS))return d}catch(e){}
   if(CAT[id]&&PASS){say(`${CAT[id].title}を読み込んでいます…`);try{return await fetchSong(id,PASS)}catch(e){report(CAT[id].title+"の読み込み "+(e&&(e.name+" "+e.message)));return null}}
   return null};
 const allKeys=async()=>{let a=[];try{a=db?await tx("readonly",st=>st.getAll()):[]}catch(e){}const ids=new Set(a.map(d=>d.id));for(const id in MEM)if(!ids.has(id)){a.push(MEM[id]);ids.add(id)}if(PASS)for(const id in CAT)if(!ids.has(id))a.push({id,title:CAT[id].title});return a};
@@ -411,8 +412,13 @@ const R=ph=>recs[ph]||(recs[ph]=newRec());
 function followNote(p,t){
   const g=G[gi];if(!g)return;
   const pend=g.notes.find(n=>n.p===p&&n.st===0);
-  if(pend){hit(gi,pend,t);return}
-  if(g.notes.some(n=>n.p===p)||(gi>0&&G[gi-1].notes.some(n=>n.p===p)))return; /* 弾き直しは気にしない */
+  if(pend){
+    /* 厳しめ：和音は同時に。最初の音から0.3秒以上おくれて残りの音を弾いたら弾き直し */
+    if(CFG.judge!=="loose"&&g.first!=null&&t-g.first>CHORD_GAP){countErr(g);redo(g,"和音の音がそろっていません。同時に弾き直してください。");hit(gi,pend,t);return}
+    hit(gi,pend,t);return}
+  /* 弾き直し：ゆるめは今と1つ前の音なら気にしない。厳しめは今の和音で弾いたばかりの音だけ気にしない（前の音に戻ったら間違い） */
+  if(CFG.judge==="loose"){if(g.notes.some(n=>n.p===p)||(gi>0&&G[gi-1].notes.some(n=>n.p===p)))return}
+  else if(g.notes.some(n=>n.p===p&&n.st===1))return;
   if(otherHand(g,p))return; /* 片手の練習中に、もう片方の手の音を弾いても気にしない */
   if(CFG.judge!=="loose"){wrongNote(g,p);redo(g);return}
   const nx=G[gi+1],nh=nx&&nx.notes.find(n=>n.p===p&&n.st===0);
@@ -423,9 +429,12 @@ function followNote(p,t){
 }
 /* 厳しめ：余計な音が混ざったら、その和音は弾き直し。和音がそろってから少し（0.06秒）待ち、その間に余計な音が来ても弾き直し */
 let settle=0;
-function otherHand(g,p){if(CFG.hand==="B")return false;const h=CFG.hand==="L"?1:0;const ms=[g.m,nextMeasure(g.m)].filter(m=>m>=0);
-  return ms.some(m=>S.N[m].some(n=>n[2]===p&&n[3]!==h))}
-function redo(g){clearTimeout(settle);settle=0;for(const n of g.notes)n.st=0;g.first=null;say("余計な音が入りました。この和音をもう一度弾いてください。")}
+const CHORD_GAP=.3;
+/* 片手の練習中、もう片方の手の音として許すのは、今の位置の前後1拍にある音だけ */
+function otherHand(g,p){if(CFG.hand==="B")return false;const h=CFG.hand==="L"?1:0;const len=S.M[g.m][4],nm2=nextMeasure(g.m);
+  if(S.N[g.m].some(n=>n[2]===p&&n[3]!==h&&Math.abs(n[0]-g.beat)<=1))return true;
+  return nm2>=0&&g.beat+1>len&&S.N[nm2].some(n=>n[2]===p&&n[3]!==h&&n[0]<=g.beat+1-len)}
+function redo(g,msg){clearTimeout(settle);settle=0;for(const n of g.notes)n.st=0;g.first=null;say(msg||"余計な音が入りました。この和音をもう一度弾いてください。")}
 function hit(i,n,t){n.st=1;const g=G[i];if(g.first==null)g.first=t;
   if(g.notes.every(x=>x.st!==0)){
     if(CFG.judge!=="loose"){clearTimeout(settle);settle=setTimeout(()=>{settle=0;if(practicing&&gi===i&&g.notes.every(x=>x.st!==0))advance(i,t)},60);return}
@@ -531,13 +540,19 @@ function initMIDI(){
 const SAMP=[];for(let o=1;o<=7;o++)for(const [n,pc] of [["C",0],["Ds",3],["Fs",6],["A",9]])SAMP.push([n+o,12*(o+1)+pc]);
 const AC=window.AudioContext||window.webkitAudioContext;let ctx=null;const buf={};let raw=null;
 const rawP=Promise.all(SAMP.map(async([n,mm])=>{const r=await fetch("samples/"+n+".mp3");if(!r.ok)throw 0;return [mm,await r.arrayBuffer()]})).then(a=>{raw=a}).catch(()=>{});
-async function ensureAudio(){if(!ctx){ctx=new AC();await rawP;if(raw)await Promise.all(raw.map(([mm,ab])=>new Promise(res=>ctx.decodeAudioData(ab.slice(0),b=>{buf[mm]=b;res()},()=>res()))))}
+let master=null;
+async function ensureAudio(){if(!ctx){ctx=new AC();
+    /* 音が重なっても割れないように、全体の音量を下げてコンプレッサーを通す */
+    const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.knee.value=10;comp.ratio.value=6;comp.attack.value=.003;comp.release.value=.2;
+    master=ctx.createGain();master.gain.value=.45;master.connect(comp).connect(ctx.destination);await rawP;if(raw)await Promise.all(raw.map(([mm,ab])=>new Promise(res=>ctx.decodeAudioData(ab.slice(0),b=>{buf[mm]=b;res()},()=>res()))))}
   if(ctx.state!=="running")await ctx.resume()}
 const live=[];
 function voice(p,t,dur,vel){let k=null,bd=99;for(const q in buf){const d=Math.abs(p-q);if(d<bd){bd=d;k=+q}}if(k==null)return;
   const s=ctx.createBufferSource();s.buffer=buf[k];s.playbackRate.value=Math.pow(2,(p-k)/12);
-  const g=ctx.createGain();g.gain.setValueAtTime(vel,t);g.gain.setTargetAtTime(0,t+dur,.12);s.connect(g).connect(ctx.destination);s.start(t);s.stop(t+dur+1.2);
-  const o={s,g};live.push(o);s.onended=()=>{const i=live.indexOf(o);if(i>=0)live.splice(i,1)}}
+  /* 同じ高さの音を弾き直したら、前の音は止める（重なって音が大きくなりすぎないように） */
+  for(const v of live)if(v.p===p&&v.end>t){try{v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,.03);v.s.stop(t+.2)}catch(e){}v.end=t}
+  const g=ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vel,t+.004);g.gain.setTargetAtTime(0,t+dur,.12);s.connect(g).connect(master||ctx.destination);s.start(t);s.stop(t+dur+1.2);
+  const o={s,g,p,end:t+dur+1.2};live.push(o);s.onended=()=>{const i=live.indexOf(o);if(i>=0)live.splice(i,1)}}
 
 /* ---------- お手本 ---------- */
 let demoOn=false,dq=[],dqi=0,dt0=0,dtimer=0,draf=0;
