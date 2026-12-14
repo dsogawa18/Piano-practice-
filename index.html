@@ -218,7 +218,7 @@ aside h2{margin:0;font-size:17px}
     <div id="maprows" style="display:flex;flex-direction:column;gap:8px"></div>
     <p class="credit" id="uainfo"></p>
     <p class="credit">ピアノの音：Salamander Grand Piano（Alexander Holm, CC BY 3.0）</p>
-    <p class="credit">教本の楽譜：Mutopia Project（ハノン：Steve Taylor・Javier Ruiz-Alma, CC BY-SA 4.0／ブルグミュラー：Bas Wassink ほか, CC0／ツェルニー Op.821・840：CC0／Op.599：Daniel Studzinski, パブリックドメイン）をもとに組版</p>
+    <p class="credit">教本の楽譜：Mutopia Project（ハノン：Steve Taylor・Javier Ruiz-Alma, CC BY-SA 4.0／ブルグミュラー：Bas Wassink ほか, CC0／ツェルニー Op.821・840：CC0／Op.599：Daniel Studzinski, パブリックドメイン）、GitHub da-x/czerny（ツェルニー Op.139・453）をもとに組版。IMSLP（ブルグミュラー 第19〜25番：Ruiming Zhang, CC BY 4.0／ツェルニー Op.599 全100曲：Yufan, CC0／Op.849：Neru Hayashi, パブリックドメイン）の楽譜を読み取り。ハノン第21番以降は IMSLP の Schirmer 版（1900年, パブリックドメイン）のスキャンから書き起こし</p>
     <button class="pri" id="setclose">閉じる</button>
   </div>
 </div>
@@ -274,7 +274,7 @@ const getSong=async id=>{if(MEM[id])return MEM[id];try{const d=db&&await tx("rea
 const allKeys=async()=>{let a=[];try{a=db?await tx("readonly",st=>st.getAll()):[]}catch(e){}const ids=new Set(a.map(d=>d.id));for(const id in MEM)if(!ids.has(id)){a.push(MEM[id]);ids.add(id)}if(PASS)for(const id in CAT)if(!ids.has(id))a.push({id,title:CAT[id].title});return a};
 let LIST=[];
 const isBook=id=>!!(CAT[id]&&CAT[id].book);
-const BOOKS=[["hanon","ハノン"],["burgmuller","ブルグミュラー 25の練習曲"],["czerny599","ツェルニー 初級練習曲 Op.599"],["czerny821","ツェルニー 8小節の練習曲 Op.821"],["czerny840","ツェルニー 50のメロディー練習曲 Op.840"]];
+const BOOKS=[["hanon","ハノン"],["burgmuller","ブルグミュラー 25の練習曲"],["czerny599","ツェルニー 初級練習曲 Op.599"],["czerny139","ツェルニー 100番練習曲 Op.139"],["czerny453","ツェルニー 110番練習曲 Op.453"],["czerny849","ツェルニー 30番練習曲 Op.849"],["czerny821","ツェルニー 8小節の練習曲 Op.821"],["czerny840","ツェルニー 50のメロディー練習曲 Op.840"]];
 const bookItems=b=>Object.values(CAT).filter(c=>c.book===b).sort((x,y)=>x.no-y.no);
 const shortT=c=>c.title.replace(/^.*?(第\d+番)/,"$1");
 async function refreshList(){
@@ -321,6 +321,15 @@ function anchorsX(m,beat){const sg=S.M[m][5];let x=sg[0][1];
 /* 右手(0)・左手(1)それぞれの音符の位置。曲データに手ごとの位置（M[6]）があればそれを使う */
 function handX(m,beat,h){const hs=S.M[m][6];if(hs)for(const e of hs)if(Math.abs(e[0]-beat)<1e-3&&e[1+h]!=null)return e[1+h];return anchorsX(m,beat)}
 function dataURLtoURL(u){try{const [h,b]=u.split(",");const mime=h.slice(5).split(";")[0];const bin=atob(b);const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([a],{type:mime}))}catch(e){return u}}
+/* 楽譜画像の行ごとのインクの量（段の切り取り位置を、音符や記号にかからない所に決めるため） */
+const INK={};
+function inkOf(id,imgURL){if(INK[id])return INK[id];
+  INK[id]=Promise.all(S.pages.map(([src,py,ph])=>new Promise(res=>{const u=imgURL[src];if(!u)return res(null);const im=new Image();
+    im.onload=()=>{try{const w=Math.min(800,im.naturalWidth),h=Math.max(1,Math.round(im.naturalHeight*w/im.naturalWidth));const c=document.createElement("canvas");c.width=w;c.height=h;
+      const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,w,h);g.drawImage(im,0,0,w,h);const D=g.getImageData(0,0,w,h).data;const a=new Uint16Array(h);
+      for(let y=0;y<h;y++){let n=0;for(let x=0;x<w;x++){const i=(y*w+x)*4;if(D[i]+D[i+1]+D[i+2]<480)n++}a[y]=n}res({py,ph,h,a})}catch(e){res(null)}};
+    im.onerror=()=>res(null);im.src=u}))).then(P=>y=>{for(const p of P){if(p&&y>=p.py&&y<p.py+p.ph)return p.a[Math.min(p.h-1,Math.floor((y-p.py)*p.h/p.ph))]}return null});
+  return INK[id]}
 async function choose(id){
   stopAll();
   const d=id&&await getSong(id);
@@ -333,14 +342,29 @@ async function choose(id){
   S.M.forEach((M,i)=>{let r=ROWS.find(r=>Math.abs(r.y0-M[2])<8&&Math.abs(r.y1-M[3])<8);
     if(!r){r={y0:M[2],y1:M[3],ms:[]};ROWS.push(r)}r.ms.push(i);});
   ROWS.sort((a,b)=>a.y0-b.y0);ROWS.forEach((r,k)=>r.ms.forEach(m=>rowOf[m]=k));
-  const paper=document.createElement("div");paper.className="paper";
-  rowEls=[];rects=[];markG=[];
-  /* 段の切り取り：となりの段とのすき間の真ん中で切る（重なりも欠けも出ない）。ページの境目があればそこで切る */
   const pgOf=y=>S.pages.find(([,py,ph])=>y>=py&&y<py+ph)||S.pages[0];
+  /* 段の切り取り：となりの段とのすき間の真ん中で切る（重なりも欠けも出ない）。ページの境目があればそこで切る */
   ROWS.forEach((r,k)=>{const nx=ROWS[k+1];const pg=pgOf(r.y0),pe=pg[1]+pg[2];
     if(nx&&nx.y0<pe){const gap=nx.y0-r.y1;r.bot=r.y1+Math.max(PADB,gap/2);nx.top=r.bot}
     else r.bot=Math.min(pe,r.y1+Math.max(PADB,(k>0?r.y0-ROWS[k-1].y1:120)/2));
     if(r.top==null)r.top=Math.max(pg[1],r.y0-Math.max(PADT,nx&&nx.y0<pe?(nx.y0-r.y1)/2:PADT))});
+  /* インクの少ない行で切り直す：段と段の間はインクが一番少ない所、上端・下端は記号が途切れて空白が続く所 */
+  let ink=null;try{ink=await Promise.race([inkOf(id,imgURL),new Promise(r=>setTimeout(()=>r(null),4000))])}catch(e){}
+  if(ink&&S===d){const blank=y=>{const v=ink(y);return v!=null&&v<=1};
+    ROWS.forEach((r,k)=>{const nx=ROWS[k+1];const pg=pgOf(r.y0),pe=pg[1]+pg[2];
+      if(nx&&nx.y0<pe){/* 白い行が続く帯（3行以上）のうち、すき間の真ん中に一番近い帯の真ん中で切る。白い帯が無ければインクが一番少ない行 */
+        const lo=Math.floor(r.y1)-16,hi=Math.ceil(nx.y0)+16,mid=(r.y1+nx.y0)/2;let best=null,bw=0,bc=1e9,bm=null,run=0;
+        for(let y=lo;y<=hi+1;y++){const v=y<=hi?ink(y):null;
+          if(v!=null&&v<=1){run++;continue}
+          if(run>=3){const c=y-1-(run-1)/2;if(best==null||Math.abs(c-mid)<Math.abs(best-mid)){best=c}}run=0;
+          if(v!=null&&(v<bc||(v===bc&&Math.abs(y-mid)<Math.abs(bm-mid)))){bc=v;bm=y}}
+        const cut=best!=null?best:bm;if(cut!=null){r.bot=cut;nx.top=cut}}
+      const pv=ROWS[k-1];if(!(pv&&pgOf(pv.y0)===pg)){/* ページの最初の段：上に空白が続く所まで */
+        let y=Math.floor(r.y0),run=0,lim=Math.max(pg[1],r.y0-220);for(;y>lim;y--){if(blank(y)){if(++run>=14)break}else run=0}r.top=Math.max(pg[1],Math.min(r.top,y+run-4))}
+      if(!(nx&&nx.y0<pe)){let y=Math.ceil(r.y1),run=0,lim=Math.min(pe,r.y1+220);for(;y<lim;y++){if(blank(y)){if(++run>=14)break}else run=0}r.bot=Math.min(pe,Math.max(r.bot,y-run+4))}});}
+  if(S!==d)return;
+  const paper=document.createElement("div");paper.className="paper";
+  rowEls=[];rects=[];markG=[];
   ROWS.forEach((r,k)=>{const top=r.top,h=r.bot-r.top;
     const el=svg("svg",{class:"row",viewBox:`0 ${top} ${S.W} ${h}`,"aria-label":`${r.ms[0]+1}小節からの段`},paper);
     for(const [src,py,ph] of S.pages){if(py+ph<top||py>top+h)continue;const im=svg("image",{x:0,y:py,width:S.W,height:ph,preserveAspectRatio:"none"},el);const hu=imgURL[src]||"";im.setAttribute("href",hu);im.setAttributeNS("http://www.w3.org/1999/xlink","xlink:href",hu)}
@@ -649,18 +673,22 @@ const SAMP=[];for(let o=1;o<=7;o++)for(const [n,pc] of [["C",0],["Ds",3],["Fs",6
 const AC=window.AudioContext||window.webkitAudioContext;let ctx=null;const buf={};let raw=null;
 const rawP=Promise.all(SAMP.map(async([n,mm])=>{const r=await fetch("samples/"+n+".mp3");if(!r.ok)throw 0;return [mm,await r.arrayBuffer()]})).then(a=>{raw=a}).catch(()=>{});
 let master=null;
-async function ensureAudio(){if(!ctx){ctx=new AC();
+async function ensureAudio(){if(!ctx){try{ctx=new AC({latencyHint:"playback"})}catch(e){ctx=new AC()}
     /* 音が重なっても割れないように、全体の音量を下げてコンプレッサーを通す */
     const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.knee.value=10;comp.ratio.value=6;comp.attack.value=.003;comp.release.value=.2;
-    master=ctx.createGain();master.gain.value=.45;master.connect(comp).connect(ctx.destination);await rawP;if(raw)await Promise.all(raw.map(([mm,ab])=>new Promise(res=>ctx.decodeAudioData(ab.slice(0),b=>{buf[mm]=b;res()},()=>res()))))}
+    /* 最後にリミッターを通して、どれだけ音が重なっても0dBを超えない（超えるとバリバリというノイズになる） */
+    const lim=ctx.createDynamicsCompressor();lim.threshold.value=-3;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.001;lim.release.value=.1;
+    master=ctx.createGain();master.gain.value=.35;master.connect(comp).connect(lim).connect(ctx.destination);await rawP;if(raw)await Promise.all(raw.map(([mm,ab])=>new Promise(res=>ctx.decodeAudioData(ab.slice(0),b=>{buf[mm]=b;res()},()=>res()))))}
   if(ctx.state!=="running")await ctx.resume()}
 const live=[];
 function voice(p,t,dur,vel){let k=null,bd=99;for(const q in buf){const d=Math.abs(p-q);if(d<bd){bd=d;k=+q}}if(k==null)return;
   const s=ctx.createBufferSource();s.buffer=buf[k];s.playbackRate.value=Math.pow(2,(p-k)/12);
   /* 同じ高さの音を弾き直したら、前の音は止める（重なって音が大きくなりすぎないように） */
   for(const v of live)if(v.p===p&&v.end>t){try{v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,.03);v.s.stop(t+.2)}catch(e){}v.end=t}
+  /* 同時に鳴る音を24までにする（重なりすぎると端末の処理が追いつかずノイズになる）。古い音から静かに止める */
+  const act=live.filter(v=>v.end>t);if(act.length>=24){act.sort((a,b)=>a.st-b.st);for(const v of act.slice(0,act.length-23)){try{v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,.02);v.s.stop(t+.15)}catch(e){}v.end=t}}
   const g=ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vel,t+.004);g.gain.setTargetAtTime(0,t+dur,.12);s.connect(g).connect(master||ctx.destination);s.start(t);s.stop(t+dur+1.2);
-  const o={s,g,p,end:t+dur+1.2};live.push(o);s.onended=()=>{const i=live.indexOf(o);if(i>=0)live.splice(i,1)}}
+  const o={s,g,p,st:t,end:t+dur+1.2};live.push(o);s.onended=()=>{const i=live.indexOf(o);if(i>=0)live.splice(i,1)}}
 
 /* ---------- お手本 ---------- */
 let demoOn=false,dq=[],dqi=0,dt0=0,dtimer=0,draf=0;
@@ -795,7 +823,7 @@ $("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=
 $("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
 window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 setTimeout(()=>{try{initMIDI()}catch(e){}},300);
-window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,t:g.t,ps:g.notes.map(n=>n.p)}))};
+window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),rows:()=>ROWS,ink:()=>INK,S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,t:g.t,ps:g.notes.map(n=>n.p)}))};
 
 /* 起動 */
 (async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();await refreshList();
