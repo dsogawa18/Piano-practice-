@@ -215,6 +215,10 @@ aside h2{margin:0;font-size:17px}
       <div style="flex:1"><b>鍵盤の端で操作する</b><div class="w">オンにすると、下の鍵盤は演奏ではなく操作として扱います。画面のボタンはどちらでも使えます。</div></div>
       <button class="tg" id="keyops" aria-pressed="true" aria-label="鍵盤の端で操作する"></button>
     </div>
+    <div class="srow">
+      <div style="flex:1"><b>他の端末との同期</b><div class="w">同じ合言葉を入れた端末どうしは、サイトを開くだけで練習記録・教本のおすすめ・テストの合格がそろいます（ふだんは押さなくて大丈夫です）。</div><div class="w" id="syncst2"></div></div>
+      <button id="syncb">今すぐ同期</button>
+    </div>
     <div id="maprows" style="display:flex;flex-direction:column;gap:8px"></div>
     <p class="credit" id="uainfo"></p>
     <p class="credit">ピアノの音：Salamander Grand Piano（Alexander Holm, CC BY 3.0）</p>
@@ -497,7 +501,7 @@ function mergeLog(A,B){const o=JSON.parse(JSON.stringify(A||{}));o.p=o.p||{};o.f
     T.hist.sort((x,y)=>x.d<y.d?-1:x.d>y.d?1:0);while(T.hist.length>10)T.hist.shift();
     if(q.ok&&(!T.ok||(q.bpm||0)>(T.bpm||0))){T.ok=true;T.d=q.d;T.bpm=q.bpm}}
   return o}
-const syncSay=t=>{SY.msg=t;const e=document.getElementById("syncst");if(e)e.textContent=t};
+const syncSay=t=>{SY.msg=t;for(const i of ["syncst","syncst2"]){const e=document.getElementById(i);if(e)e.textContent=t}};
 const hhmm=t=>new Date(t).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
 async function syncPush(){if(!await syncKeys())return;clearTimeout(SY.timer);SY.timer=0;
   const body=JSON.stringify(LOG);if(body===SY.lastHash){SY.dirty=false;return}
@@ -522,6 +526,8 @@ function syncDirty(){SY.dirty=true;if(!SY.timer)SY.timer=setTimeout(()=>{SY.time
 const syncNow=()=>{if(SY.dirty)syncRun(syncPush)};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")syncNow();else syncRun(syncPull).then(ch=>{if(ch)afterSync()})});
 window.addEventListener("pagehide",syncNow);
+$("syncb").onclick=()=>{if(!PASS){syncSay("この端末にはまだ合言葉が入っていません。「曲を追加」で合言葉を入れると同期が始まります。");return}
+  syncSay("同期しています…");syncRun(async()=>{SY.lastHash="";const ch=await syncPull();if(ch)afterSync();return ch})};
 function afterSync(){try{if(!$("bookov").hidden)drawBook();if(CFG.lib==="book")refreshList().then(()=>{if(S)$("song").value=S.id})}catch(e){}}
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const md=d=>{const a=d.split("-");return (+a[1])+"/"+(+a[2])};
@@ -858,7 +864,7 @@ function drawSet(){$("keyops").setAttribute("aria-pressed",CFG.keyOps);const box
   for(const [p,k,w] of KEYS){const r=document.createElement("div");r.className="srow";
     r.innerHTML=`<span class="k">${k}</span><span class="w">${w}</span>`;const s=document.createElement("select");s.setAttribute("aria-label",k+"の操作");
     for(const [v,t] of ACTS)s.add(new Option(t,v));s.value=CFG.map[p]||"none";s.disabled=!CFG.keyOps;s.onchange=()=>{CFG.map[p]=s.value;saveCfg()};r.appendChild(s);box.appendChild(r)}}
-$("setb").onclick=()=>{drawSet();$("uainfo").textContent="端末情報："+navigator.userAgent+(db?"":"（保存場所なし）");$("setov").hidden=false};
+$("setb").onclick=()=>{drawSet();$("syncst2").textContent=SY.msg||(PASS?"まだ同期していません。":"この端末にはまだ合言葉が入っていません。");$("uainfo").textContent="端末情報："+navigator.userAgent+(db?"":"（保存場所なし）");$("setov").hidden=false};
 $("setclose").onclick=()=>{$("setov").hidden=true};
 $("setov").onclick=e=>{if(e.target===$("setov"))$("setov").hidden=true};
 $("keyops").onclick=()=>{CFG.keyOps=!CFG.keyOps;saveCfg();drawSet()};
