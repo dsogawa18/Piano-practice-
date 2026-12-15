@@ -44,7 +44,10 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 .m.now{fill:rgba(224,54,43,.10)}
 .m.next{stroke:var(--ink);stroke-width:4;stroke-dasharray:14 10}
 .cur{fill:rgba(224,54,43,.28);stroke:none;pointer-events:none}
-.mk{pointer-events:none}
+.mk,.hot{pointer-events:none}
+.hot rect{fill:rgba(255,150,0,.32);stroke:rgba(235,120,0,.75);stroke-width:3}
+.hot text{font:700 22px "Zen Kaku Gothic New",sans-serif;fill:#c25e00;paint-order:stroke;stroke:#fff;stroke-width:6px}
+.card .no{color:#c25e00;font-weight:700}
 .mk text{font:700 24px "Zen Kaku Gothic New",sans-serif;fill:var(--red);paint-order:stroke;stroke:#fff;stroke-width:6px}
 .tag{font:700 26px "Zen Kaku Gothic New",sans-serif;pointer-events:none}
 aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;padding:12px;overflow-y:auto}
@@ -316,7 +319,7 @@ $("file").onchange=async e=>{const files=[...e.target.files];e.target.value="";l
   await refreshList();say(n+"曲を読み込みました。この端末の中に保存したので、次からは選ぶだけで使えます。");choose(firstId)};
 
 /* ---------- 楽譜 ---------- */
-let S=null,N=0,ROWS=[],rowOf=[],rowEls=[],rects=[],markG=[],from=1,to=1,urls=[];
+let S=null,N=0,ROWS=[],rowOf=[],rowEls=[],rects=[],markG=[],hotG=[],from=1,to=1,urls=[];
 const PADT=60,PADB=14;
 const tagY=m=>{const r=ROWS[rowOf[m]];return Math.max(S.M[m][2]-34,r.top+24)};
 function anchorsX(m,beat){const sg=S.M[m][5];let x=sg[0][1];
@@ -368,20 +371,20 @@ async function choose(id){
       if(!(nx&&nx.y0<pe)){let y=Math.ceil(r.y1),run=0,lim=Math.min(pe,r.y1+220);for(;y<lim;y++){if(blank(y)){if(++run>=14)break}else run=0}r.bot=Math.min(pe,Math.max(r.bot,y-run+4))}});}
   if(S!==d)return;
   const paper=document.createElement("div");paper.className="paper";
-  rowEls=[];rects=[];markG=[];
+  rowEls=[];rects=[];markG=[];hotG=[];
   ROWS.forEach((r,k)=>{const top=r.top,h=r.bot-r.top;
     const el=svg("svg",{class:"row",viewBox:`0 ${top} ${S.W} ${h}`,"aria-label":`${r.ms[0]+1}小節からの段`},paper);
     for(const [src,py,ph] of S.pages){if(py+ph<top||py>top+h)continue;const im=svg("image",{x:0,y:py,width:S.W,height:ph,preserveAspectRatio:"none"},el);const hu=imgURL[src]||"";im.setAttribute("href",hu);im.setAttributeNS("http://www.w3.org/1999/xlink","xlink:href",hu)}
     for(const m of r.ms){const M=S.M[m];const rc=svg("rect",{class:"m","data-m":m+1,x:M[0],y:M[2],width:M[1]-M[0],height:M[3]-M[2]},el);rects[m]=rc;
       svg("text",{x:M[0]+6,y:tagY(m),class:"tag",fill:"#8a8a8a"},el).textContent=m+1}
-    el.dataset.h=h;el.setAttribute("width","100%");markG[k]=svg("g",{class:"mk"},el);rowEls.push(el)});
+    el.dataset.h=h;el.setAttribute("width","100%");hotG[k]=svg("g",{class:"hot"},el);markG[k]=svg("g",{class:"mk"},el);rowEls.push(el)});
   const sc=$("score");sc.textContent="";sc.appendChild(paper);sizeRows();
   for(const s of [$("from"),$("to")]){s.length=0;for(let i=1;i<=N;i++)s.add(new Option(i,i))}
   {const s=$("sect");s.length=0;s.add(new Option("パートを選ぶ",""));for(const [nm,a,b] of (S.sect||[]))s.add(new Option(`${nm}（${a}〜${b}）`,a+"-"+b));s.hidden=!(S.sect&&S.sect.length)}
   cursor=svg("rect",{class:"cur",x:0,y:0,width:28,height:0,rx:8,visibility:"hidden"});
   cursor2=svg("rect",{class:"cur",x:0,y:0,width:28,height:0,rx:8,visibility:"hidden"});
   nextTag=svg("text",{class:"tag",fill:"#1d1d1f"});nowTag=svg("text",{class:"tag",fill:"#e0362b"});
-  $("cards").textContent="";$("fbempty").hidden=false;
+  $("cards").textContent="";$("fbempty").hidden=false;clearHot();
   setRange(1,Math.min(N,4));
   say(`${S.title}：区間を選んで「練習開始」を押してください。楽譜の小節をタップすると区間を選べます（1回目で始め、2回目で終わり）。`);
 }
@@ -620,14 +623,24 @@ function advance(i,t){const g=G[i];{
     if(gi>=G.length){finishPass();return}
     checkPhrase();setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m),G[gi].hx)}}
 function checkPhrase(){const ph=phraseOf(G[Math.min(gi,G.length-1)].si);if(ph!==curPh){emit(curPh);curPh=ph;clearPh(ph)}}
-function wrongNote(g,p){countErr(g);let best=g.notes[0];for(const n of g.notes)if(Math.abs(n.p-p)<Math.abs(best.p-p))best=n;
+function wrongNote(g,p){let best=g.notes[0];for(const n of g.notes)if(Math.abs(n.p-p)<Math.abs(best.p-p))best=n;countErr(g,best.hand);
   R(phraseOf(g.si)).wrong.push({g,p,exp:best});logErr(g,best.hand);addMark(g.m,g.x,"wrong",nm(p,g.m),phraseOf(g.si))}
 /* 厳しめ：3回弾くごとに、押し間違いが多かった所を出す */
 let errStat={};
-function countErr(g){if(mode!=="follow"||CFG.judge==="loose")return;const k=g.m*100+g.beat;(errStat[k]=errStat[k]||{g,n:0,passes:new Set()}).n++;errStat[k].passes.add(pass)}
+const NUMS="①②③";
+/* 押し間違いが多い所を譜面に蛍光ペンで示す。次のまとめが出るまで（曲を変えるまで）残す */
+function clearHot(){hotG.forEach(g=>g&&(g.textContent=""))}
+function showHot(L){clearHot();
+  L.forEach((x,i)=>{const g=x.g,M=S.M[g.m],r=hotG[rowOf[g.m]];if(!r)return;const mid=(M[2]+M[3])/2;
+    const hx=g.hx||{},one=x.hands.size===1?[...x.hands][0]:null;let xx=g.x,y=M[2]+4,h=M[3]-M[2]-8;
+    if(one==="R"&&hx.R!=null){xx=hx.R;h=mid-M[2]-6}else if(one==="L"&&hx.L!=null){xx=hx.L;y=mid+2;h=M[3]-mid-6}
+    svg("rect",{x:xx-20,y,width:40,height:Math.max(0,h),rx:10},r);
+    svg("text",{x:xx,y:M[2]-8,"text-anchor":"middle"},r).textContent=NUMS[i]})}
+function countErr(g,hand){if(mode!=="follow"||CFG.judge==="loose")return;const k=g.m*100+g.beat;const e=errStat[k]=errStat[k]||{g,n:0,passes:new Set(),hands:new Set()};e.n++;e.passes.add(pass);if(hand)e.hands.add(hand)}
 function emitHot(){const L=Object.values(errStat).filter(x=>x.n>=2).sort((a,b)=>b.passes.size-a.passes.size||b.n-a.n).slice(0,3);
   const c=document.createElement("div");c.className="card new hot";
-  c.innerHTML=`<div class="when">${pass-2}〜${pass}回目のまとめ ・ 押し間違いが多い所</div>`+(L.length?L.map(x=>`<p><b class="r">${where(x.g)}</b>　3回のうち${x.passes.size}回で間違い（計${x.n}回）</p>`).join(""):`<p>くり返し間違える所はありませんでした</p>`);
+  c.innerHTML=`<div class="when">${pass-2}〜${pass}回目のまとめ ・ 押し間違いが多い所</div>`+(L.length?L.map((x,i)=>`<p><span class="no">${NUMS[i]}</span> <b class="r">${where(x.g)}</b>　3回のうち${x.passes.size}回で間違い（計${x.n}回）</p>`).join(""):`<p>くり返し間違える所はありませんでした</p>`);
+  showHot(L);
   const cards=$("cards");cards.querySelectorAll(".card.new").forEach(x=>x.classList.remove("new"));cards.prepend(c);$("fbempty").hidden=true;$("fb").scrollTop=0;$("fb").scrollLeft=0}
 function finishPass(){emit(curPh);logPass(true);
   if(testing){testResult();stopPractice();return}
