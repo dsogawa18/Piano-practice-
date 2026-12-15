@@ -583,7 +583,10 @@ const R=ph=>recs[ph]||(recs[ph]=newRec());
 /* 厳しめ：今の場所の音（同時に弾く音）を全部弾いた時だけ次へ進む。先の音を弾いても飛ばない
    ゆるめ：今の和音を1音でも弾いていて、次の場所の音が来たら、残りは抜けとして次へ進む */
 function followNote(p,t){
-  const g=G[gi];if(!g)return;
+  let g=G[gi];if(!g)return;
+  /* 厳しめ：和音がそろって確定を待っている間（0.06秒）に次の場所の音が来たら、余計な音ではなく次の音として受け取る */
+  if(settle&&g.notes.every(n=>n.st!==0)){const nx=G[gi+1];
+    if(nx&&nx.notes.some(n=>n.p===p&&n.st===0)){clearTimeout(settle);settle=0;const i=gi;advance(i,settleT);if(!practicing||gi!==i+1||!G[gi])return;g=G[gi]}}
   const pend=g.notes.find(n=>n.p===p&&n.st===0);
   if(pend){
     /* 厳しめ：和音は同時に。最初の音から0.3秒以上おくれて残りの音を弾いたら弾き直し */
@@ -601,7 +604,7 @@ function followNote(p,t){
   wrongNote(g,p);
 }
 /* 厳しめ：余計な音が混ざったら、その和音は弾き直し。和音がそろってから少し（0.06秒）待ち、その間に余計な音が来ても弾き直し */
-let settle=0;
+let settle=0,settleT=0;
 const CHORD_GAP=.3;
 /* 片手の練習中、もう片方の手の音として許すのは、今の位置の前後1拍にある音だけ */
 function otherHand(g,p){if(CFG.hand==="B")return false;const h=CFG.hand==="L"?1:0;const len=S.M[g.m][4],nm2=nextMeasure(g.m);
@@ -610,7 +613,7 @@ function otherHand(g,p){if(CFG.hand==="B")return false;const h=CFG.hand==="L"?1:
 function redo(g,msg){clearTimeout(settle);settle=0;for(const n of g.notes)n.st=0;g.first=null;say(msg||"余計な音が入りました。この和音をもう一度弾いてください。")}
 function hit(i,n,t){n.st=1;const g=G[i];if(g.first==null)g.first=t;
   if(g.notes.every(x=>x.st!==0)){
-    if(CFG.judge!=="loose"){clearTimeout(settle);settle=setTimeout(()=>{settle=0;if(practicing&&gi===i&&g.notes.every(x=>x.st!==0))advance(i,t)},60);return}
+    if(CFG.judge!=="loose"){clearTimeout(settle);settleT=t;settle=setTimeout(()=>{settle=0;if(practicing&&gi===i&&g.notes.every(x=>x.st!==0))advance(i,t)},60);return}
     advance(i,t)}}
 function advance(i,t){const g=G[i];{
     const prev=G[i-1];
@@ -701,7 +704,10 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
   while(cards.children.length>30)cards.lastChild.remove();$("fbempty").hidden=true;$("fb").scrollTop=0;$("fb").scrollLeft=0}
 
 /* ---------- 弾いた音の入口（MIDI と 画面の鍵盤） ---------- */
+/* 同じ鍵盤の音が0.05秒以内に2回届いたら、2回目は無視する（鍵盤のはね返りや、同じ音が2つの入力から届く時の重なり） */
+const lastOn={};
 function noteOn(p,t){
+  if(lastOn[p]!=null&&t-lastOn[p]>=0&&t-lastOn[p]<.05)return;lastOn[p]=t;
   if(CFG.keyOps&&CFG.map[p]&&CFG.map[p]!=="none"){doAct(CFG.map[p]);return}
   if(!practicing)return;
   if(mode==="tempo")tempoNote(p,t);else followNote(p,t)}
