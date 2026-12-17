@@ -274,7 +274,12 @@ const getSong=async id=>{if(MEM[id])return MEM[id];try{const d=db&&await tx("rea
 const allKeys=async()=>{let a=[];try{a=db?await tx("readonly",st=>st.getAll()):[]}catch(e){}const ids=new Set(a.map(d=>d.id));for(const id in MEM)if(!ids.has(id)){a.push(MEM[id]);ids.add(id)}if(PASS)for(const id in CAT)if(!ids.has(id))a.push({id,title:CAT[id].title});return a};
 let LIST=[];
 const isBook=id=>!!(CAT[id]&&CAT[id].book);
-const BOOKS=[["hanon","ハノン"],["burgmuller","ブルグミュラー 25の練習曲"],["czerny599","ツェルニー 初級練習曲 Op.599"],["czerny139","ツェルニー 100番練習曲 Op.139"],["czerny299","ツェルニー 40番練習曲 Op.299"],["czerny740","ツェルニー 50番練習曲 Op.740"],["czerny453","ツェルニー 110番練習曲 Op.453"],["czerny849","ツェルニー 30番練習曲 Op.849"],["czerny821","ツェルニー 8小節の練習曲 Op.821"],["czerny840","ツェルニー 50のメロディー練習曲 Op.840"]];
+/* 教本は練習の目的別に分け、各グループの中は一般的に取り組む順（易しい順） */
+const BOOKGROUPS=[["指の基礎トレーニング（毎日の準備運動）",[["hanon","ハノン"]]],
+ ["テクニックの練習曲（この順に進むのが一般的）",[["czerny599","ツェルニー 初級練習曲 Op.599"],["czerny453","ツェルニー 110番練習曲 Op.453"],["czerny139","ツェルニー 100番練習曲 Op.139"],["czerny849","ツェルニー 30番練習曲 Op.849"],["czerny299","ツェルニー 40番練習曲 Op.299"],["czerny740","ツェルニー 50番練習曲 Op.740"]]],
+ ["表現・音楽性の練習曲",[["burgmuller","ブルグミュラー 25の練習曲"],["czerny840","ツェルニー 50のメロディー練習曲 Op.840"]]],
+ ["苦手な技術を短く集中練習",[["czerny821","ツェルニー 8小節の練習曲 Op.821"]]]];
+const BOOKS=BOOKGROUPS.flatMap(g=>g[1]);
 const bookItems=b=>Object.values(CAT).filter(c=>c.book===b).sort((x,y)=>x.no-y.no);
 const shortT=c=>c.title.replace(/^.*?(第\d+番)/,"$1");
 async function refreshList(){
@@ -807,17 +812,19 @@ function drawBook(){const box=$("bkbody");box.textContent="";const add=h=>{box.i
   const hs=hotSpots().slice(0,3);
   for(const x of hs)h+=`<div class="srow"><p><b>復習</b>：${esc(CAT[x.id].title)} の ${x.a}〜${x.b}小節（最近7日で間違い・抜け ${x.k}回）</p>${btn(x.id,x.a,x.b,"この小節を開く")}</div>`;
   /* 3. 各教本の次の1曲（合格していない一番若い番号） */
-  for(const [b,name] of BOOKS){const its=bookItems(b);if(!its.length)continue;const nx=its.find(c=>!ok(c.id));const done=its.filter(c=>ok(c.id)).length;
-    h+=`<div class="srow"><p><b>${name}</b>（合格 ${done}／${its.length}）：${nx?`次は ${esc(shortT(nx))}`:"全部合格しました"}</p>${nx?btn(nx.id):""}</div>`}
+  for(const [gname,gb] of BOOKGROUPS){if(!gb.some(([b])=>bookItems(b).length))continue;h+=`<p style="margin:6px 0 0;font-weight:bold">${gname}</p>`;
+  for(const [b,name] of gb){const its=bookItems(b);if(!its.length)continue;const nx=its.find(c=>!ok(c.id));const done=its.filter(c=>ok(c.id)).length;
+    h+=`<div class="srow"><p><b>${name}</b>（合格 ${done}／${its.length}）：${nx?`次は ${esc(shortT(nx))}`:"全部合格しました"}</p>${nx?btn(nx.id):""}</div>`}}
   h+=`</div><h3>進み具合</h3>`;
-  for(const [b,name] of BOOKS){const its=bookItems(b);if(!its.length)continue;const done=its.filter(c=>ok(c.id)).length;
+  for(const [gname,gb] of BOOKGROUPS){if(!gb.some(([b])=>bookItems(b).length))continue;h+=`<p style="margin:6px 0 0;font-weight:bold">${gname}</p>`;
+  for(const [b,name] of gb){const its=bookItems(b);if(!its.length)continue;const done=its.filter(c=>ok(c.id)).length;
     h+=`<details${b===(CAT[CFG.lastBook]||{}).book?" open":""}><summary>${name}　合格 ${done}／${its.length}</summary>`;
     for(const c of its){const P=LOG.p[c.id],T=LOG.tests[c.id];let st="まだ練習していません";
       if(P&&(P.n||P.t)){const cov=P.cov?Math.round(100*[...P.cov].filter(x=>x==="1").length/(c.n||P.cov.length)):0;
         st=`練習 ${P.n}回・${Math.round((P.sec||0)/60)}分・弾いた小節 ${cov}%・最後 ${new Date(P.t).toLocaleDateString("ja-JP",{month:"numeric",day:"numeric"})}`}
       const tt=T&&T.ok?`<span class="ok">合格</span> ${md(T.d)} ♩=${T.bpm}`:T&&T.hist&&T.hist.length?`テスト ${T.hist.length}回（最高 ${Math.round(Math.max(...T.hist.map(x=>x.acc))*100)}%）`:"";
       h+=`<div class="srow"><div class="t">${esc(shortT(c))}<div class="s">${st}${tt?"・":""}${tt}</div></div>${btn(c.id)}</div>`}
-    h+=`</details>`}
+    h+=`</details>`}}
   h+=`<p id="syncst" style="font-size:.85em;opacity:.7">${esc(SY.msg||(PASS?"他の端末と同期しています…":"合言葉を入れると、同じ合言葉の端末どうしで記録がそろいます。"))}</p>`;
   add(h);box.querySelectorAll("button.go").forEach(b=>b.onclick=()=>openPiece(b.dataset.id,+b.dataset.a||0,+b.dataset.b||0))}
 $("tbm").onclick=()=>{drawBook();$("bookov").hidden=false;syncRun(syncPull).then(ch=>{if(ch)afterSync()})};
