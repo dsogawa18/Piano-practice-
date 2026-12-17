@@ -48,6 +48,11 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 .hot rect{fill:rgba(255,150,0,.32);stroke:rgba(235,120,0,.75);stroke-width:3}
 .hot text{font:700 22px "Zen Kaku Gothic New",sans-serif;fill:#c25e00;paint-order:stroke;stroke:#fff;stroke-width:6px}
 .card .no{color:#c25e00;font-weight:700}
+.hot rect.rh{fill:rgba(60,140,255,.22);stroke:rgba(40,110,230,.75)}
+.hot text.rh{fill:#1f5fc4}
+.card .no.rh{color:#1f5fc4}
+#midimon{font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin-top:4px}
+#logtxt{width:100%;height:180px;font-size:12px;margin-top:6px}
 .mk text{font:700 24px "Zen Kaku Gothic New",sans-serif;fill:var(--red);paint-order:stroke;stroke:#fff;stroke-width:6px}
 .tag{font:700 26px "Zen Kaku Gothic New",sans-serif;pointer-events:none}
 aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;padding:12px;overflow-y:auto}
@@ -222,6 +227,25 @@ aside h2{margin:0;font-size:17px}
       <div style="flex:1"><b>他の端末との同期</b><div class="w">同じ合言葉を入れた端末どうしは、サイトを開くだけで練習記録・教本のおすすめ・テストの合格がそろいます（ふだんは押さなくて大丈夫です）。</div><div class="w" id="syncst2"></div></div>
       <button id="syncb">今すぐ同期</button>
     </div>
+    <details class="srow" id="ghrow" style="display:block">
+      <summary><b>練習する端末の設定：書き込み用の合鍵</b> <span class="w" id="ghst"></span></summary>
+      <div class="w" style="margin-top:6px">練習する端末（iPad）で一度だけ入れてください。見るだけの端末（iPhoneなど）には要りません。<br>
+      1. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHubの合鍵を作るページ</a>を開く（GitHubにログイン）<br>
+      2. 「Token name」に好きな名前（例：piano）、「Expiration」はできるだけ長く<br>
+      3. 「Repository access」で「Only select repositories」→「Piano-practice-」を選ぶ<br>
+      4. 「Permissions」の「Contents」を「Read and write」にする<br>
+      5. 下の「Generate token」を押し、出てきた文字列（github_pat_…）をコピーして下に貼る</div>
+      <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><input id="ghtok" type="password" autocomplete="off" placeholder="github_pat_…" style="flex:1;min-width:200px"><button id="ghsave">保存</button><button id="ghdel">消す</button></div>
+    </details>
+    <div class="srow" style="flex-wrap:wrap">
+      <div style="flex:1;min-width:220px"><b>練習記録を送る</b><div class="w">練習記録（間違えた所・リズムや拍のずれ・音の長さ・練習した回数）を文字にしてコピーします。チャットに貼ると、どう練習すればよいかを相談できます。同期していれば、チャットで「記録を見て」と頼むだけでも読めます。</div><div class="w" id="logst"></div></div>
+      <button id="logcopy">記録をコピー</button>
+      <textarea id="logtxt" readonly hidden aria-label="練習記録の文字"></textarea>
+    </div>
+    <div class="srow" style="flex-wrap:wrap">
+      <div style="flex:1;min-width:220px"><b>ピアノから届いた情報</b><div class="w">鍵盤を押した・離した、強さ、ペダルがこのページに届いているかの確認用です。</div><div id="midimon"></div></div>
+      <button id="monclr">数え直す</button>
+    </div>
     <div id="maprows" style="display:flex;flex-direction:column;gap:8px"></div>
     <p class="credit" id="uainfo"></p>
     <p class="credit">ピアノの音：Salamander Grand Piano（Alexander Holm, CC BY 3.0）</p>
@@ -369,6 +393,13 @@ async function choose(id){
       const pv=ROWS[k-1];if(!(pv&&pgOf(pv.y0)===pg)){/* ページの最初の段：上に空白が続く所まで */
         let y=Math.floor(r.y0),run=0,lim=Math.max(pg[1],r.y0-220);for(;y>lim;y--){if(blank(y)){if(++run>=14)break}else run=0}r.top=Math.max(pg[1],Math.min(r.top,y+run-4))}
       if(!(nx&&nx.y0<pe)){let y=Math.ceil(r.y1),run=0,lim=Math.min(pe,r.y1+220);for(;y<lim;y++){if(blank(y)){if(++run>=14)break}else run=0}r.bot=Math.min(pe,Math.max(r.bot,y-run+4))}});}
+  /* 段の音符（符頭）が切り取りの外に出ていたら、その段を広げる（となりの段と少し重なっても、音符が隠れないことを優先） */
+  ROWS.forEach(r=>{let lo=1e9,hi=-1e9;for(const m of r.ms){const e=S.M[m][7];if(e){lo=Math.min(lo,e[0]);hi=Math.max(hi,e[1])}}r.hlo=lo-16;r.hhi=hi+16});
+  ROWS.forEach(r=>{if(r.hhi<r.hlo)return;const pg=pgOf(r.y0);r.top=Math.max(pg[1],Math.min(r.top,r.hlo));r.bot=Math.min(pg[1]+pg[2],Math.max(r.bot,r.hhi))});
+  /* 広げた分がとなりの段に映り込む時は、となりの段の音符を隠さない範囲でとなりの段を詰める */
+  ROWS.forEach((r,k)=>{const nx=ROWS[k+1];if(!nx||pgOf(nx.y0)!==pgOf(r.y0))return;
+    if(r.bot>nx.top)nx.top=Math.max(nx.top,Math.min(r.bot,nx.hlo));
+    if(nx.top<r.bot)r.bot=Math.min(r.bot,Math.max(nx.top,r.hhi))});
   if(S!==d)return;
   const paper=document.createElement("div");paper.className="paper";
   rowEls=[];rects=[];markG=[];hotG=[];
@@ -448,16 +479,23 @@ function build(){
   G=[];segT=[];let t=0,bt=0;
   seq.forEach((m,si)=>{segT.push(t);const spb=spbAt(m);const by={};
     for(const n of S.N[m]){if(n[4])continue;if(hf>=0&&n[3]!==hf)continue;const key=Math.round(n[0]*1000);
-      (by[key]=by[key]||[]).push({p:n[2],hand:n[3]?"L":"R",st:0})}
+      (by[key]=by[key]||[]).push({p:n[2],hand:n[3]?"L":"R",st:0,d:tiedLen(si,m,n)})}
     Object.keys(by).map(Number).sort((a,b)=>a-b).forEach(k=>{const beat=k/1000;
       const all=by[k],hx={};if(all.some(n=>n.hand==="R"))hx.R=handX(m,beat,0);if(all.some(n=>n.hand==="L"))hx.L=handX(m,beat,1);
       /* 同じ高さの音が楽譜に2つ重なっていても（2声部・両手で同じ音）、鍵盤は1つなので1音として扱う */
-      const notes=all.filter((n,i)=>all.findIndex(x=>x.p===n.p)===i);
+      const notes=all.filter((n,i)=>all.findIndex(x=>x.p===n.p)===i);for(const n of notes)n.d=Math.max(...all.filter(x=>x.p===n.p).map(x=>x.d));
       G.push({si,m,beat,bt:bt+beat,t:t+beat*spb,x:anchorsX(m,beat),hx,notes})});
     t+=S.M[m][4]*spb;bt+=S.M[m][4]});
   segT.push(t);total=t;featG();
   plen=seq.length<=4?seq.length:4;
 }
+/* 音の長さ（拍）：タイでつながる先の音も足す（小節をまたぐ時は、区間の次の小節が楽譜の次の小節の時だけ） */
+function tiedLen(si,m,n){let d=n[1],end=n[0]+n[1],mm=m,k=si;
+  for(let guard=0;guard<16;guard++){const len=S.M[mm][4];
+    let c=null;if(end<len-1e-3)c=S.N[mm].find(x=>x[4]&&x[2]===n[2]&&Math.abs(x[0]-end)<1e-3);
+    else if(seq[k+1]===mm+1){c=S.N[mm+1].find(x=>x[4]&&x[2]===n[2]&&Math.abs(x[0]-(end-len))<1e-3);if(c){mm++;k++;end-=len}}
+    if(!c)break;d+=c[1];end=c[0]+c[1]}
+  return d}
 const phraseOf=si=>Math.floor(si/plen);
 function phraseLabel(ph){const a=ph*plen,b=Math.min(seq.length,a+plen)-1;const ma=seq[a]+1,mb=seq[b]+1;return ma===mb?`${ma}小節`:`${ma}–${mb}小節`}
 
@@ -478,9 +516,10 @@ function featG(){const last={},hist={R:[],L:[]};
 let LOG={p:{},f:{},tests:{}};try{const x=JSON.parse(localStorage.getItem("pp-log")||"null");if(x)LOG=Object.assign(LOG,x)}catch(e){}
 const saveLog=()=>{try{localStorage.setItem("pp-log",JSON.stringify(LOG))}catch(e){}syncDirty()};
 /* ---------- 他の端末との同期 ----------
-   合言葉から「置き場所の名前」と「鍵」を作り、記録を鍵をかけたまま無料の保存サービスに置く。
-   保存サービスからは中身は読めない。同じ合言葉の端末どうしは、開くだけで記録がそろう。 */
-const SYNC_URL="https://kvs.ix.workers.dev/piano-practice-sync/";
+   合言葉から「置き場所の名前」と「鍵」を作り、記録を鍵をかけたまま GitHub（このサイトと同じリポジトリの pp-sync ブランチ）に置く。
+   読むのはどの端末でもでき（合言葉が要る）、書くのは「書き込み用の合鍵（GitHub のトークン）」を入れた端末だけ。 */
+const GH="https://api.github.com/repos/dsogawa18/Piano-practice-",SB="pp-sync";
+let GHT="";try{GHT=localStorage.getItem("pp-gh")||""}catch(e){}
 let SY={id:null,key:null,pass:"",dirty:false,timer:0,last:0,lastHash:"",msg:"",busy:null};
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
 const u8b64=u=>{let t="";for(const c of new Uint8Array(u))t+=String.fromCharCode(c);return btoa(t)};
@@ -496,9 +535,13 @@ function mergeLog(A,B){const o=JSON.parse(JSON.stringify(A||{}));o.p=o.p||{};o.f
     P.n=Math.max(P.n||0,q.n||0);P.t=Math.max(P.t||0,q.t||0);P.sec=Math.max(P.sec||0,q.sec||0);
     const a=P.cov||"",b=q.cov||"";let c="";for(let i=0;i<Math.max(a.length,b.length);i++)c+=(a[i]==="1"||b[i]==="1")?"1":"0";P.cov=c;
     P.ed=P.ed||{};for(const [d,e] of Object.entries(q.ed||{})){const x=P.ed[d]=P.ed[d]||{};for(const [m,k] of Object.entries(e))x[m]=Math.max(x[m]||0,k)}
-    const ks=Object.keys(P.ed).sort();while(ks.length>7)delete P.ed[ks.shift()]}
+    const ks=Object.keys(P.ed).sort();while(ks.length>7)delete P.ed[ks.shift()];
+    if(q.is){P.is=P.is||{};for(const [d,e] of Object.entries(q.is)){const x=P.is[d]=P.is[d]||{};for(const [m,c] of Object.entries(e)){const y=x[m]=x[m]||{};for(const [k,v] of Object.entries(c))y[k]=Math.max(y[k]||0,v)}}
+      const k2=Object.keys(P.is).sort();while(k2.length>14)delete P.is[k2.shift()]}}
   for(const [d,b] of Object.entries(B.f||{})){const x=o.f[d]=o.f[d]||{};for(const [f,v] of Object.entries(b)){const y=x[f]||[0,0];x[f]=[Math.max(y[0],v[0]),Math.max(y[1],v[1])]}}
   {const ks=Object.keys(o.f).sort();while(ks.length>30)delete o.f[ks.shift()]}
+  if(B.ss){const by={};for(const x of (o.ss||[]).concat(B.ss)){const y=by[x.ts];by[x.ts]=!y||((x.sec||0)>=(y.sec||0)&&(x.n||0)>=(y.n||0))?x:y}
+    o.ss=Object.values(by).sort((a,b)=>a.ts-b.ts).slice(-60)}
   for(const [id,q] of Object.entries(B.tests||{})){const T=o.tests[id];if(!T){o.tests[id]=JSON.parse(JSON.stringify(q));continue}
     const seen=new Set((T.hist||[]).map(h=>JSON.stringify(h)));T.hist=(T.hist||[]).concat((q.hist||[]).filter(h=>!seen.has(JSON.stringify(h))));
     T.hist.sort((x,y)=>x.d<y.d?-1:x.d>y.d?1:0);while(T.hist.length>10)T.hist.shift();
@@ -506,22 +549,42 @@ function mergeLog(A,B){const o=JSON.parse(JSON.stringify(A||{}));o.p=o.p||{};o.f
   return o}
 const syncSay=t=>{SY.msg=t;for(const i of ["syncst","syncst2"]){const e=document.getElementById(i);if(e)e.textContent=t}};
 const hhmm=t=>new Date(t).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
-async function syncPush(){if(!await syncKeys())return;clearTimeout(SY.timer);SY.timer=0;
-  const body=JSON.stringify(LOG);if(body===SY.lastHash){SY.dirty=false;return}
+const ghH=()=>{const h={Accept:"application/vnd.github+json"};if(GHT)h.Authorization="Bearer "+GHT;return h};
+const ghErr=(r,what)=>new Error(r.status===401?"書き込み用の合鍵が正しくないか、期限が切れています。設定で入れ直してください":r.status===403?(what+"が断られました（HTTP 403）。合鍵の「Contents」が「Read and write」か、少し時間をおいて試してください"):(what+" HTTP "+r.status));
+/* 置き場所の記録を読む → {remote, sha} */
+async function ghRead(){const path="log/"+SY.id+".json";
+  const r=await fetch(GH+"/contents/"+path+"?ref="+SB+"&t="+Date.now(),{headers:ghH(),cache:"no-store"});
+  if(r.status===404)return {remote:null,sha:null};if(!r.ok)throw ghErr(r,"読み込み");
+  const j=await r.json();let txt=j.content?atob(j.content.replace(/\s/g,"")):"";
+  if(!txt&&j.download_url){const r2=await fetch(j.download_url+"?t="+Date.now(),{cache:"no-store"});if(!r2.ok)throw ghErr(r2,"読み込み");txt=await r2.text()}
+  const e=JSON.parse(txt);let remote;
+  try{remote=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},SY.key,b64(e.data))))}catch(x){throw new Error("同期データを開けません")}
+  return {remote,sha:j.sha}}
+async function ghWrite(sha,retry){const path="log/"+SY.id+".json";const body=JSON.stringify(LOG);
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const data=await crypto.subtle.encrypt({name:"AES-GCM",iv},SY.key,new TextEncoder().encode(body));
-  const r=await fetch(SYNC_URL+SY.id,{method:"PUT",body:JSON.stringify({v:1,iv:u8b64(iv),data:u8b64(data)})});
-  if(!r.ok)throw new Error("HTTP "+r.status);SY.lastHash=body;SY.dirty=false;SY.last=Date.now();syncSay("他の端末と同期しました（"+hhmm(SY.last)+"）")}
-/* 置き場所の記録を取ってきて、この端末の記録と合わせる。この端末にしか無い記録があれば置き場所にも書く */
+  const put={message:"練習記録の同期",content:btoa(JSON.stringify({v:1,iv:u8b64(iv),data:u8b64(data)})),branch:SB};if(sha)put.sha=sha;
+  const r=await fetch(GH+"/contents/"+path,{method:"PUT",headers:ghH(),body:JSON.stringify(put)});
+  if(r.ok){SY.lastHash=body;SY.dirty=false;return}
+  if(!retry&&(r.status===404||r.status===422)){/* 置き場所のブランチがまだ無ければ作る */
+    const m=await fetch(GH+"/git/ref/heads/main",{headers:ghH(),cache:"no-store"});
+    if(m.ok){const ms=(await m.json()).object.sha;const c=await fetch(GH+"/git/refs",{method:"POST",headers:ghH(),body:JSON.stringify({ref:"refs/heads/"+SB,sha:ms})});
+      if(c.ok||c.status===422)return ghWrite(sha,true)}}
+  if(!retry&&r.status===409){const x=await ghRead();merge(x.remote);return ghWrite(x.sha,true)}
+  throw ghErr(r,"書き込み")}
+function merge(remote){const before=JSON.stringify(LOG),merged=mergeLog(LOG,remote),after=JSON.stringify(merged);
+  if(after!==before){LOG=Object.assign({p:{},f:{},tests:{}},merged);try{localStorage.setItem("pp-log",after)}catch(x){}}return after!==before}
+const okSay=()=>{SY.last=Date.now();syncSay("他の端末と同期しました（"+hhmm(SY.last)+"）"+(GHT?"":"。この端末は記録を見るだけです"))};
+async function syncPush(){if(!await syncKeys())return;clearTimeout(SY.timer);SY.timer=0;
+  if(!GHT){SY.dirty=false;return}
+  const body=JSON.stringify(LOG);if(body===SY.lastHash){SY.dirty=false;return}
+  const x=await ghRead();const ch=merge(x.remote);await ghWrite(x.sha);okSay();if(ch)afterSync()}
+/* 置き場所の記録を取ってきて、この端末の記録と合わせる。この端末にしか無い記録があれば（書ける端末なら）置き場所にも書く */
 async function syncPull(){if(!await syncKeys())return false;
-  const r=await fetch(SYNC_URL+SY.id+"?t="+Date.now(),{cache:"no-store"});let remote=null;
-  if(r.status!==404){if(!r.ok)throw new Error("HTTP "+r.status);const e=JSON.parse(await r.text());
-    try{remote=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},SY.key,b64(e.data))))}catch(x){throw new Error("同期データを開けません")}}
-  const before=JSON.stringify(LOG),merged=mergeLog(LOG,remote),after=JSON.stringify(merged);
-  if(after!==before){LOG=Object.assign({p:{},f:{},tests:{}},merged);try{localStorage.setItem("pp-log",after)}catch(x){}}
-  const rs=remote?JSON.stringify(mergeLog(remote,null)):"";
-  if(!remote||JSON.stringify(mergeLog(remote,LOG))!==rs)await syncPush();else{SY.lastHash=after;SY.last=Date.now();syncSay("他の端末と同期しました（"+hhmm(SY.last)+"）")}
-  return after!==before}
+  const x=await ghRead();const ch=merge(x.remote);
+  const rs=x.remote?JSON.stringify(mergeLog(x.remote,null)):"";
+  if(GHT&&(!x.remote||JSON.stringify(mergeLog(x.remote,LOG))!==rs))await ghWrite(x.sha);else SY.lastHash=JSON.stringify(LOG);
+  okSay();return ch}
 function syncRun(fn){if(!PASS)return Promise.resolve(false);if(SY.busy)return SY.busy.then(()=>syncRun(fn));
   SY.busy=fn().catch(e=>{syncSay("他の端末との同期ができませんでした（"+((e&&e.message)||e)+"）。記録はこの端末に残っています。");return false}).finally(()=>{SY.busy=null});return SY.busy}
 /* 練習中は書き込みを3分にまとめる。練習を止めた時・画面を閉じた時はすぐ書く */
@@ -531,20 +594,32 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 window.addEventListener("pagehide",syncNow);
 $("syncb").onclick=()=>{if(!PASS){syncSay("この端末にはまだ合言葉が入っていません。「曲を追加」で合言葉を入れると同期が始まります。");return}
   syncSay("同期しています…");syncRun(async()=>{SY.lastHash="";const ch=await syncPull();if(ch)afterSync();return ch})};
+const ghUI=()=>{$("ghst").textContent=GHT?"（この端末は設定済み）":"（未設定：この端末は見るだけ）"};
+$("ghsave").onclick=()=>{const v=$("ghtok").value.trim();if(!v){syncSay("合鍵を貼ってから「保存」を押してください。");return}
+  GHT=v;try{localStorage.setItem("pp-gh",v)}catch(e){}$("ghtok").value="";ghUI();syncSay("同期しています…");syncRun(async()=>{SY.lastHash="";const ch=await syncPull();if(ch)afterSync();return ch})};
+$("ghdel").onclick=()=>{GHT="";try{localStorage.removeItem("pp-gh")}catch(e){}ghUI();syncSay("この端末の合鍵を消しました。記録は見るだけになります。")};
 function afterSync(){try{if(!$("bookov").hidden)drawBook();if(CFG.lib==="book")refreshList().then(()=>{if(S)$("song").value=S.id})}catch(e){}}
-const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const today=ts=>{const d=ts?new Date(ts):new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const md=d=>{const a=d.split("-");return (+a[1])+"/"+(+a[2])};
 function lp(){const id=S&&S.id;if(!id)return null;return LOG.p[id]||(LOG.p[id]={n:0,t:0,sec:0,cov:"",ed:{}})}
 function fday(){const d=today();const b=LOG.f[d]||(LOG.f[d]={});const ks=Object.keys(LOG.f).sort();while(ks.length>30)delete LOG.f[ks.shift()];return b}
 /* 間違い・抜け：曲ごと小節ごとの回数（最近7日分）と、特徴ごとの回数 */
 function logErr(g,hand){const P=lp();if(!P)return;const d=today();const ed=P.ed[d]||(P.ed[d]={});ed[g.m]=(ed[g.m]||0)+1;
   const ks=Object.keys(P.ed).sort();while(ks.length>7)delete P.ed[ks.shift()];
-  const b=fday();for(const f of ((g.F&&g.F[hand])||[]))(b[f]=b[f]||[0,0])[0]++;(b._=b._||[0,0])[0]++;saveLog()}
+  const b=fday();for(const f of ((g.F&&g.F[hand])||[]))(b[f]=b[f]||[0,0])[0]++;(b._=b._||[0,0])[0]++;if(SS)SS.e++;saveLog()}
 /* 弾いた所：特徴ごとの「弾いた数」と、曲のどこまで弾いたか */
 function logPass(full){const P=lp();if(!P)return;let any=false;const b=fday();const cov=P.cov.padEnd(N,"0").slice(0,N).split("");
   for(const g of G){if(g.skip||g.logged)continue;const played=mode==="tempo"?g.notes.some(n=>n.st===1):g.first!=null;if(!played)continue;g.logged=true;any=true;cov[g.m]="1";
     for(const h in (g.F||{})){for(const f of g.F[h])(b[f]=b[f]||[0,0])[1]++;(b._=b._||[0,0])[1]++}}
+  if(full&&SS)SS.n++;
   if(!any)return;P.cov=cov.join("");if(full)P.n++;P.t=Date.now();saveLog()}
+/* 指摘の種類ごとに、曲ごと小節ごとの回数（最近14日分）：r=リズム b=拍のずれ s=短すぎ l=伸ばしすぎ st=止まり */
+function logIss(m,k){const P=lp();if(!P)return;const d=today();P.is=P.is||{};const x=P.is[d]||(P.is[d]={});const y=x[m]||(x[m]={});y[k]=(y[k]||0)+1;
+  const ks=Object.keys(P.is).sort();while(ks.length>14)delete P.is[ks.shift()];if(SS)SS[k]=(SS[k]||0)+1;saveLog()}
+/* 練習の1回分（開始〜止めるまで）の記録。新しい60回分 */
+let SS=null;
+const modeName=()=>testing?"テスト":mode==="tempo"?"テンポで":CFG.judge==="loose"?"弾いた所で・ゆるめ":"弾いた所で・厳しめ";
+function ssStart(){if(!S)return;SS={ts:Date.now(),d:today(),id:S.id,md:modeName(),h:CFG.hand,m0:from,m1:to,n:0,sec:0,e:0};LOG.ss=LOG.ss||[];LOG.ss.push(SS);while(LOG.ss.length>60)LOG.ss.shift()}
 let pStart=0;
 
 /* ---------- 練習の状態 ---------- */
@@ -562,12 +637,13 @@ function addMark(m,x,kind,text,ph){const r=markG[rowOf[m]];if(!r)return;const k=
 function startPractice(){
   if(!S){say("先に曲を読み込んでください。");return}
   if(!G.length){say("この区間には弾く音がありません。");return}
-  stopDemo();build();clearMarks();practicing=true;pass=1;errStat={};pStart=now();resetPass(0);
+  stopDemo();build();clearMarks();practicing=true;pass=1;errStat={};rhStat={};pStart=now();ssStart();resetPass(0);
   $("go").textContent="■ 練習を止める";$("go").classList.add("on");
 }
 function resetPass(startIdx){
   clearTimeout(settle);settle=0;gi=startIdx;syncIdx=startIdx;recs={};lastDone=0;firstHit=null;
-  for(const g of G){g.first=null;g.done=null;g.logged=false;for(const n of g.notes)n.st=0}
+  for(const g of G){g.first=null;g.done=null;g.logged=false;g.bad=false;g._k=null;for(const n of g.notes){n.st=0;n.on=null;n.off=null}}
+  for(const k in downN)delete downN[k];
   for(let i=0;i<startIdx;i++)G[i].skip=true;for(let i=startIdx;i<G.length;i++)G[i].skip=false;
   curPh=phraseOf(G[startIdx].si);clearPh(curPh);
   if(mode==="tempo"){waiting=true;cancelAnimationFrame(raf);setPos(-1,0,G[startIdx].m);
@@ -575,7 +651,7 @@ function resetPass(startIdx){
   else{setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m),G[gi].hx);say(`${CFG.rep?pass+"回目：":""}${G[gi].m+1}小節から弾いてください。弾いた所に合わせて進みます。`)}
 }
 function nextMeasure(m){const i=seq.indexOf(m);return i>=0&&i+1<seq.length?seq[i+1]:-1}
-function stopPractice(msg){if(!practicing)return;logPass(false);{const P=lp();if(P&&pStart){P.sec=(P.sec||0)+Math.round(now()-pStart);saveLog()}}pStart=0;setTimeout(syncNow,500);
+function stopPractice(msg){if(!practicing)return;logPass(false);{const P=lp();if(P&&pStart){P.sec=(P.sec||0)+Math.round(now()-pStart);if(SS)SS.sec=Math.round(now()-pStart);saveLog()}}pStart=0;SS=null;setTimeout(syncNow,500);
   practicing=false;waiting=false;cancelAnimationFrame(raf);if(testing)endTest(false);
   $("go").textContent="● 練習開始";$("go").classList.remove("on");showIdle();if(msg)say(msg)}
 $("go").onclick=()=>practicing?stopPractice("練習を止めました。"):startPractice();
@@ -586,7 +662,10 @@ const R=ph=>recs[ph]||(recs[ph]=newRec());
 /* 厳しめ：今の場所の音（同時に弾く音）を全部弾いた時だけ次へ進む。先の音を弾いても飛ばない
    ゆるめ：今の和音を1音でも弾いていて、次の場所の音が来たら、残りは抜けとして次へ進む */
 function followNote(p,t){
-  const g=G[gi];if(!g)return;
+  let g=G[gi];if(!g)return;
+  /* 厳しめ：和音がそろって確定を待っている間（0.06秒）に次の場所の音が来たら、余計な音ではなく次の音として受け取る */
+  if(settle&&g.notes.every(n=>n.st!==0)){const nx=G[gi+1];
+    if(nx&&nx.notes.some(n=>n.p===p&&n.st===0)){clearTimeout(settle);settle=0;const i=gi;advance(i,settleT);if(!practicing||gi!==i+1||!G[gi])return;g=G[gi]}}
   const pend=g.notes.find(n=>n.p===p&&n.st===0);
   if(pend){
     /* 厳しめ：和音は同時に。最初の音から0.3秒以上おくれて残りの音を弾いたら弾き直し */
@@ -604,16 +683,16 @@ function followNote(p,t){
   wrongNote(g,p);
 }
 /* 厳しめ：余計な音が混ざったら、その和音は弾き直し。和音がそろってから少し（0.06秒）待ち、その間に余計な音が来ても弾き直し */
-let settle=0;
+let settle=0,settleT=0;
 const CHORD_GAP=.3;
 /* 片手の練習中、もう片方の手の音として許すのは、今の位置の前後1拍にある音だけ */
 function otherHand(g,p){if(CFG.hand==="B")return false;const h=CFG.hand==="L"?1:0;const len=S.M[g.m][4],nm2=nextMeasure(g.m);
   if(S.N[g.m].some(n=>n[2]===p&&n[3]!==h&&Math.abs(n[0]-g.beat)<=1))return true;
   return nm2>=0&&g.beat+1>len&&S.N[nm2].some(n=>n[2]===p&&n[3]!==h&&n[0]<=g.beat+1-len)}
-function redo(g,msg){clearTimeout(settle);settle=0;for(const n of g.notes)n.st=0;g.first=null;say(msg||"余計な音が入りました。この和音をもう一度弾いてください。")}
-function hit(i,n,t){n.st=1;const g=G[i];if(g.first==null)g.first=t;
+function redo(g,msg){clearTimeout(settle);settle=0;for(const n of g.notes)n.st=0;g.first=null;g.bad=true;say(msg||"余計な音が入りました。この和音をもう一度弾いてください。")}
+function hit(i,n,t){{const o=downN[n.p];if(o&&o!==n&&o.off==null&&t>=o.on)o.off=t}n.st=1;n.on=t;n.off=null;downN[n.p]=n;const g=G[i];if(g.first==null)g.first=t;
   if(g.notes.every(x=>x.st!==0)){
-    if(CFG.judge!=="loose"){clearTimeout(settle);settle=setTimeout(()=>{settle=0;if(practicing&&gi===i&&g.notes.every(x=>x.st!==0))advance(i,t)},60);return}
+    if(CFG.judge!=="loose"){clearTimeout(settle);settleT=t;settle=setTimeout(()=>{settle=0;if(practicing&&gi===i&&g.notes.every(x=>x.st!==0))advance(i,t)},60);return}
     advance(i,t)}}
 function advance(i,t){const g=G[i];{
     const prev=G[i-1];
@@ -623,28 +702,55 @@ function advance(i,t){const g=G[i];{
     if(gi>=G.length){finishPass();return}
     checkPhrase();setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m),G[gi].hx)}}
 function checkPhrase(){const ph=phraseOf(G[Math.min(gi,G.length-1)].si);if(ph!==curPh){emit(curPh);curPh=ph;clearPh(ph)}}
-function wrongNote(g,p){let best=g.notes[0];for(const n of g.notes)if(Math.abs(n.p-p)<Math.abs(best.p-p))best=n;countErr(g,best.hand);
+function wrongNote(g,p){g.bad=true;let best=g.notes[0];for(const n of g.notes)if(Math.abs(n.p-p)<Math.abs(best.p-p))best=n;countErr(g,best.hand);
   R(phraseOf(g.si)).wrong.push({g,p,exp:best});logErr(g,best.hand);addMark(g.m,g.x,"wrong",nm(p,g.m),phraseOf(g.si))}
 /* 厳しめ：3回弾くごとに、押し間違いが多かった所を出す */
 let errStat={};
 const NUMS="①②③";
 /* 押し間違いが多い所を譜面に蛍光ペンで示す。次のまとめが出るまで（曲を変えるまで）残す */
 function clearHot(){hotG.forEach(g=>g&&(g.textContent=""))}
-function showHot(L){clearHot();
+function showHot(L,RL){clearHot();
+  (RL||[]).forEach((x,i)=>{const g=x.g,M=S.M[g.m],r=hotG[rowOf[g.m]];if(!r)return;
+    svg("rect",{class:"rh",x:g.x-20,y:M[2]+4,width:40,height:Math.max(0,M[3]-M[2]-8),rx:10},r);
+    svg("text",{class:"rh",x:g.x,y:M[3]+20,"text-anchor":"middle"},r).textContent=RH_NUMS[i]});
   L.forEach((x,i)=>{const g=x.g,M=S.M[g.m],r=hotG[rowOf[g.m]];if(!r)return;const mid=(M[2]+M[3])/2;
     const hx=g.hx||{},one=x.hands.size===1?[...x.hands][0]:null;let xx=g.x,y=M[2]+4,h=M[3]-M[2]-8;
     if(one==="R"&&hx.R!=null){xx=hx.R;h=mid-M[2]-6}else if(one==="L"&&hx.L!=null){xx=hx.L;y=mid+2;h=M[3]-mid-6}
     svg("rect",{x:xx-20,y,width:40,height:Math.max(0,h),rx:10},r);
     svg("text",{x:xx,y:M[2]-8,"text-anchor":"middle"},r).textContent=NUMS[i]})}
 function countErr(g,hand){if(mode!=="follow"||CFG.judge==="loose")return;const k=g.m*100+g.beat;const e=errStat[k]=errStat[k]||{g,n:0,passes:new Set(),hands:new Set()};e.n++;e.passes.add(pass);if(hand)e.hands.add(hand)}
+/* 厳しめ：リズム。楽譜のテンポではなく、続く3つの音の入りの間隔の比（前の間隔：後の間隔）を楽譜と比べる。
+   音を探して止まった所・間違えて弾き直した所は数えない。3回のうち2回以上くずれた所をまとめに出す */
+let rhStat={};
+const RH_NUMS="ⒶⒷⒸ";
+function rhythmPass(){if(mode!=="follow"||CFG.judge==="loose"||testing)return;
+  const P=G.filter(g=>!g.skip&&g.first!=null);if(P.length<3)return;
+  const rat=[];for(let i=1;i<P.length;i++){const e=P[i].t-P[i-1].t,a=P[i].first-P[i-1].first;if(e>0&&a>0&&!P[i].bad)rat.push(a/e)}
+  if(!rat.length)return;rat.sort((a,b)=>a-b);const k0=rat[rat.length>>1];
+  const seen=new Set();
+  for(let i=1;i+1<P.length;i++){const A=P[i-1],B=P[i],C=P[i+1];if(B.bad||C.bad)continue;
+    const e1=B.t-A.t,e2=C.t-B.t,a1=B.first-A.first,a2=C.first-B.first;if(!(e1>0&&e2>0&&a1>0&&a2>0))continue;
+    if(a1>Math.max(1.0,2.5*e1*k0)||a2>Math.max(1.0,2.5*e2*k0))continue; /* 止まった所 */
+    const f=e1/(e1+e2),fa=a1/(a1+a2),span=C.bt-B.bt+(B.bt-A.bt),dev=(fa-f)*span;
+    if(Math.abs(fa-f)<.15||Math.abs(dev)<.1)continue;
+    const kind=Math.abs(f-.5)<.08?"uneven":Math.abs(fa-.5)<Math.abs(f-.5)?"even":"over";
+    const key=B.m*100+B.beat;const x=rhStat[key]=rhStat[key]||{g:B,n:0,passes:new Set(),dev:0,kinds:{}};
+    x.n++;x.passes.add(pass);x.dev+=dev;x.kinds[kind]=(x.kinds[kind]||0)+1;
+    if(!seen.has(B.m)){seen.add(B.m);logIss(B.m,"r")}}}
+function rhText(x){const k=Object.entries(x.kinds).sort((a,b)=>b[1]-a[1])[0][0],late=x.dev>0;
+  return k==="even"?`長い音と短い音の差が小さくなり、均等に近くなっています（${late?"遅れて":"早く"}入りがち）`:
+    k==="uneven"?`同じ長さのはずの音の間隔がそろっていません（${late?"遅れて":"早く"}入りがち）`:
+    `長短の差が楽譜より大きくなっています（${late?"遅れて":"早く"}入りがち）`}
 function emitHot(){const L=Object.values(errStat).filter(x=>x.n>=2).sort((a,b)=>b.passes.size-a.passes.size||b.n-a.n).slice(0,3);
+  const RL=Object.values(rhStat).filter(x=>x.passes.size>=2).sort((a,b)=>b.passes.size-a.passes.size||Math.abs(b.dev)-Math.abs(a.dev)).slice(0,3);
   const c=document.createElement("div");c.className="card new hot";
-  c.innerHTML=`<div class="when">${pass-2}〜${pass}回目のまとめ ・ 押し間違いが多い所</div>`+(L.length?L.map((x,i)=>`<p><span class="no">${NUMS[i]}</span> <b class="r">${where(x.g)}</b>　3回のうち${x.passes.size}回で間違い（計${x.n}回）</p>`).join(""):`<p>くり返し間違える所はありませんでした</p>`);
-  showHot(L);
+  c.innerHTML=`<div class="when">${pass-2}〜${pass}回目のまとめ ・ 押し間違いが多い所</div>`+(L.length?L.map((x,i)=>`<p><span class="no">${NUMS[i]}</span> <b class="r">${where(x.g)}</b>　3回のうち${x.passes.size}回で間違い（計${x.n}回）</p>`).join(""):`<p>くり返し間違える所はありませんでした</p>`)+
+    `<div class="when">リズムがくずれやすい所（止まった所は除く）</div>`+(RL.length?RL.map((x,i)=>`<p><span class="no rh">${RH_NUMS[i]}</span> <b>${where(x.g)}</b>　${rhText(x)}</p>`).join(""):`<p>リズムはおおむね楽譜どおりでした</p>`);
+  showHot(L,RL);
   const cards=$("cards");cards.querySelectorAll(".card.new").forEach(x=>x.classList.remove("new"));cards.prepend(c);$("fbempty").hidden=true;$("fb").scrollTop=0;$("fb").scrollLeft=0}
-function finishPass(){emit(curPh);logPass(true);
+function finishPass(){emit(curPh);rhythmPass();logPass(true);
   if(testing){testResult();stopPractice();return}
-  if(mode==="follow"&&CFG.judge!=="loose"&&CFG.rep&&pass%3===0){emitHot();errStat={}}
+  if(mode==="follow"&&CFG.judge!=="loose"&&CFG.rep&&pass%3===0){emitHot();errStat={};rhStat={}}
   if(CFG.rep&&practicing){pass++;$("rep").textContent=`反復 ON・${pass}回目`;
     setTimeout(()=>{if(practicing)resetPass(0)},mode==="tempo"?600:300)}
   else stopPractice("最後まで弾きました。")}
@@ -670,6 +776,21 @@ function tick(){if(!practicing||waiting)return;
   const m=seq[si],beat=Math.max(0,(st-segT[si])/spbAt(m));setPos(m,anchorsX(m,beat),seq[si+1]??-1);
   raf=requestAnimationFrame(tick)}
 
+/* ---------- ゆるめ：音の長さ ----------
+   いま弾いている速さ（その辺りのテンポ）で、楽譜の音価から「鳴らすはずの秒数」を出し、押してから離すまでと比べる。
+   ペダルを踏んでいる間の音・次の音の前で止まった音は見ない。少し重なる（レガート）程度は許す */
+function noteLengths(P,k0){const out=[],tn=now();
+  for(const g of P){const i=G.indexOf(g),nx=G[i+1];
+    if(nx&&nx.first!=null&&(nx._stop||nx.first-g.first>Math.max(1.0,3*(nx.t-g.t)*k0)))continue;
+    const spb=spbAt(g.m)*(g._k||k0);
+    for(const n of g.notes){if(n.st!==1||n.on==null||!(n.d>0))continue;const exp=n.d*spb;
+      let end=n.off;if(end==null){if(downN[n.p]!==n)continue;end=tn;if(end-n.on<exp+Math.max(.5*spb,.2))continue}
+      if(pedalAt(n.on,Math.max(end,n.on+exp)))continue;
+      const act=end-n.on;
+      if(n.d>=1-1e-6&&act<.6*exp&&exp-act>=.25*spb)out.push({g,n,short:true,x:(exp-act)/spb});
+      else if(act-exp>=Math.max(.5*spb,.2))out.push({g,n,short:false,x:(act-exp)/spb})}}
+  return out.sort((a,b)=>b.x-a.x)}
+
 /* ---------- フレーズごとの指摘 ---------- */
 function where(g){const b=Math.floor(g.beat+1e-6)+1,f=g.beat-Math.floor(g.beat+1e-6);return `${g.m+1}小節${b}拍目${f>0.4&&f<0.6?"の裏":""}`}
 const fmtBeat=d=>d>=.9?d.toFixed(1).replace(/\.0$/,""):d>=.6?"3/4":d>=.4?"1/2":d>=.3?"1/3":"1/4";
@@ -680,7 +801,7 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
   for(const x of r.miss){const k=x.g.m+":"+x.n.p;if(seen.has(k))continue;seen.add(k);L.push(`<b class="r">${HN[x.n.hand]}</b> ${where(x.g)}の ${nm(x.n.p,x.g.m)} が抜けました`)}
   const strict=mode==="follow"&&CFG.judge!=="loose"; /* 厳しめでは音だけを指摘し、テンポや止まりは指摘しない */
   const follow=mode==="follow";
-  if(!strict&&!follow)for(const s of r.stop)L.push(`<b>止まり</b> ${where(s.g)}の前で${s.gap.toFixed(1)}秒止まりました`);
+  if(!strict&&!follow)for(const s of r.stop){L.push(`<b>止まり</b> ${where(s.g)}の前で${s.gap.toFixed(1)}秒止まりました`);logIss(s.g.m,"st")}
   /* ゆるめ：楽譜のテンポではなく、いま弾いているテンポを基準に拍を見る。
      音ごとに、前後4つずつの音の入りから「その辺りでのテンポ」の直線を引き（自分は除く）、そこから入りがずれた所を指摘する */
   if(!strict&&follow){
@@ -691,19 +812,22 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
       /* 止まり：いまのテンポで3倍以上（1秒以上）空いた所。そこで区切って拍を見る */
       const segs=[[P[0]]];
       for(let i=1;i<P.length;i++){const x=P[i].t-P[i-1].t,y=P[i].first-P[i-1].first;
-        if(y>Math.max(1.0,3*x*k0)){L.push(`<b>止まり</b> ${where(P[i])}の前で止まりました（${y.toFixed(1)}秒）`);segs.push([])}
+        if(y>Math.max(1.0,3*x*k0)){L.push(`<b>止まり</b> ${where(P[i])}の前で止まりました（${y.toFixed(1)}秒）`);logIss(P[i].m,"st");P[i]._stop=true;segs.push([])}
+        else P[i]._stop=false;
         segs[segs.length-1].push(P[i])}
       const dev=[];
       for(const S2 of segs)S2.forEach((g,i)=>{const nb=S2.slice(Math.max(0,i-4),i).concat(S2.slice(i+1,i+5));if(nb.length<3)return;
         let mx=0,my=0;for(const q of nb){mx+=q.t;my+=q.first}mx/=nb.length;my/=nb.length;
         let sxx=0,sxy=0;for(const q of nb){sxx+=(q.t-mx)**2;sxy+=(q.t-mx)*(q.first-my)}
-        if(sxx<=0)return;const k=sxy/sxx;if(!(k>0))return;
+        if(sxx<=0)return;const k=sxy/sxx;if(!(k>0))return;g._k=k;
         const d=(g.first-(my+k*(g.t-mx)))/(spbAt(g.m)*k); /* いまのテンポでの拍の何分のいくつ */
         if(Math.abs(d)>=.2)dev.push({g,d})});
       dev.sort((p,q)=>Math.abs(q.d)-Math.abs(p.d));
-      for(const v of dev.slice(0,4))L.push(`<b>拍</b> ${where(v.g)}が${v.d<0?"早く":"遅れて"}入りました（いまのテンポで約${fmtBeat(Math.abs(v.d))}拍）`);
+      for(const v of dev.slice(0,4)){L.push(`<b>拍</b> ${where(v.g)}が${v.d<0?"早く":"遅れて"}入りました（いまのテンポで約${fmtBeat(Math.abs(v.d))}拍）`);logIss(v.g.m,"b")}
+      const LN=noteLengths(P,k0);
+      for(const v of LN.slice(0,3)){L.push(`<b>長さ</b> <b class="r">${HN[v.n.hand]}</b> ${where(v.g)}の ${nm(v.n.p,v.g.m)}：${v.short?`短く切れています（約${fmtBeat(v.x)}拍短い）`:`長く残っています（約${fmtBeat(v.x)}拍長い）`}`);logIss(v.g.m,v.short?"s":"l")}
       const bpm=Math.round(60/(spbAt(P[0].m)*k0));
-      L.push(dev.length?`いまのテンポ ♩≈${bpm} を基準にしています`:`<b>拍</b> いまのテンポ（♩≈${bpm}）で、拍はそろっていました`)}}
+      L.push(dev.length||LN.length?`いまのテンポ ♩≈${bpm} を基準にしています`:`<b>拍・長さ</b> いまのテンポ（♩≈${bpm}）で、拍も音の長さもそろっていました`)}}
   if(mode==="tempo"&&r.tim.length>=4){const avg=r.tim.reduce((a,b)=>a+b,0)/r.tim.length;
     if(avg<-.05)L.push(`<b>テンポ</b> 全体に少し早め（平均${Math.round(-avg*1000)}ミリ秒）`);else if(avg>.05)L.push(`<b>テンポ</b> 全体に少し遅れ気味（平均${Math.round(avg*1000)}ミリ秒）`)}
   const shown=L.slice(0,5);if(L.length>5)shown.push(`ほか${L.length-5}件`);
@@ -714,7 +838,17 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
   while(cards.children.length>30)cards.lastChild.remove();$("fbempty").hidden=true;$("fb").scrollTop=0;$("fb").scrollLeft=0}
 
 /* ---------- 弾いた音の入口（MIDI と 画面の鍵盤） ---------- */
+/* 同じ鍵盤の音が0.05秒以内に2回届いたら、2回目は無視する（鍵盤のはね返りや、同じ音が2つの入力から届く時の重なり） */
+const lastOn={};
+/* 押している音（判定で使った音）と、ペダルを踏んでいた時間 */
+const downN={};
+const PED={down:false,iv:[]};
+function noteOff(p,t){const n=downN[p];if(n&&n.on!=null&&n.off==null&&t>=n.on)n.off=t;delete downN[p]}
+function pedal(on,t){if(on===PED.down)return;PED.down=on;
+  if(on){PED.iv.push([t,null]);while(PED.iv.length>400)PED.iv.shift()}else{const l=PED.iv[PED.iv.length-1];if(l&&l[1]==null)l[1]=t}}
+const pedalAt=(a,b)=>PED.iv.some(([s,e])=>s<b&&(e==null||e>a));
 function noteOn(p,t){
+  {const a=now();if(lastOn[p]!=null&&a-lastOn[p]<.05)return;lastOn[p]=a} /* 届いた時刻で比べる（入力ごとに時刻の基準が違っても重なりを見落とさない） */
   if(CFG.keyOps&&CFG.map[p]&&CFG.map[p]!=="none"){doAct(CFG.map[p]);return}
   if(!practicing)return;
   if(mode==="tempo")tempoNote(p,t);else followNote(p,t)}
@@ -731,8 +865,25 @@ function midiStatus(){const ins=[];try{access&&access.inputs.forEach(i=>{if(i.st
   const real=ins.filter(i=>!/^Session\s*\d/i.test(i.name||""));
   $("midi").classList.toggle("on",real.length>0);$("midit").textContent=real.length?real.map(i=>i.name).join("、")+" 接続中":"ピアノ未接続";
   ins.forEach(i=>i.onmidimessage=onMidi)}
-function onMidi(ev){const d=ev.data;if(!d||d.length<3)return;const s=d[0]&0xf0;
-  if(s===0x90&&d[2]>0){const ts=ev.timeStamp>0?ev.timeStamp/1000:now();noteOn(d[1],Math.min(ts,now()))}}
+/* 押している鍵盤：離す（ノートオフ）前に同じ鍵盤のノートオンがもう一度届いたら、1回の打鍵が2つの経路・チャンネルから
+   重ねて届いたものとして無視する（ピアノのデュアル音色、ネットワークMIDIの折り返しなど）。離した後の打ち直しは数える */
+const keyDown={};
+/* 設定画面の「ピアノから届いた情報」 */
+const MON={on:0,off:0,vmin:null,vmax:null,ped:0,pedDown:false,pedVals:new Set(),cc:{},last:[]};
+const CCN={64:"右ペダル（ダンパー）",66:"中ペダル（ソステヌート）",67:"左ペダル（ソフト）",7:"音量",11:"エクスプレッション"};
+function monAdd(t){MON.last.push(t);while(MON.last.length>6)MON.last.shift();if(!$("setov").hidden)monDraw()}
+function monDraw(){const e=$("midimon");if(!e)return;
+  const ccs=Object.entries(MON.cc).filter(([c])=>c!=="64").map(([c,k])=>`${CCN[c]||"コントロール"+c}：${k}回`);
+  e.textContent=`鍵盤を押した：${MON.on}回${MON.vmin!=null?`（強さ ${MON.vmin}〜${MON.vmax}）`:""}\n鍵盤を離した：${MON.off}回\n右ペダル：${MON.ped?`${MON.ped}回 踏んだ（いま${MON.pedDown?"踏んでいる":"離している"}${MON.pedVals.size>2?"・途中の深さも届いています":""}）`:"まだ届いていません"}`+
+    (ccs.length?"\nその他："+ccs.join("、"):"")+(MON.last.length?"\n最近："+MON.last.join(" / "):"")}
+function onMidi(ev){const d=ev.data;if(!d||d.length<3)return;const s=d[0]&0xf0,p=d[1];
+  const a=now(),ts=Math.min(ev.timeStamp>0?ev.timeStamp/1000:a,a);
+  if(s===0x80||(s===0x90&&d[2]===0)){MON.off++;monAdd("離す "+nm(p)+(Math.floor(p/12)-1));delete keyDown[p];noteOff(p,ts);return}
+  if(s===0x90){MON.on++;MON.vmin=Math.min(MON.vmin??127,d[2]);MON.vmax=Math.max(MON.vmax??0,d[2]);monAdd("押す "+nm(p)+(Math.floor(p/12)-1)+" 強さ"+d[2]);
+    if(keyDown[p]!=null&&a-keyDown[p]<.25)return;keyDown[p]=a;noteOn(p,ts);return}
+  if(s===0xB0){MON.cc[p]=(MON.cc[p]||0)+1;
+    if(p===64){const on=d[2]>=64;MON.pedVals.add(d[2]);if(on&&!MON.pedDown)MON.ped++;if(on!==MON.pedDown)monAdd("右ペダル "+(on?"踏む":"離す"));MON.pedDown=on;pedal(on,ts)}
+    else if(!$("setov").hidden)monDraw()}}
 let midiTry=0;
 function initMIDI(){
   if(!navigator.requestMIDIAccess){if(++midiTry<10){setTimeout(initMIDI,800);return}$("midit").textContent="このブラウザはMIDI非対応（画面の鍵盤で試せます）";return}
@@ -877,8 +1028,35 @@ function drawSet(){$("keyops").setAttribute("aria-pressed",CFG.keyOps);const box
   for(const [p,k,w] of KEYS){const r=document.createElement("div");r.className="srow";
     r.innerHTML=`<span class="k">${k}</span><span class="w">${w}</span>`;const s=document.createElement("select");s.setAttribute("aria-label",k+"の操作");
     for(const [v,t] of ACTS)s.add(new Option(t,v));s.value=CFG.map[p]||"none";s.disabled=!CFG.keyOps;s.onchange=()=>{CFG.map[p]=s.value;saveCfg()};r.appendChild(s);box.appendChild(r)}}
-$("setb").onclick=()=>{drawSet();$("syncst2").textContent=SY.msg||(PASS?"まだ同期していません。":"この端末にはまだ合言葉が入っていません。");$("uainfo").textContent="端末情報："+navigator.userAgent+(db?"":"（保存場所なし）");$("setov").hidden=false};
+$("setb").onclick=()=>{drawSet();monDraw();ghUI();$("syncst2").textContent=SY.msg||(PASS?"まだ同期していません。":"この端末にはまだ合言葉が入っていません。");$("uainfo").textContent="端末情報："+navigator.userAgent+(db?"":"（保存場所なし）");$("setov").hidden=false};
 $("setclose").onclick=()=>{$("setov").hidden=true};
+$("monclr").onclick=()=>{Object.assign(MON,{on:0,off:0,vmin:null,vmax:null,ped:0,pedVals:new Set(),cc:{},last:[]});monDraw()};
+/* 練習記録を文字にする（チャットに貼って相談する用） */
+const KN={r:"リズムのくずれ",b:"拍のずれ",s:"音を短く切った",l:"音を伸ばしすぎ",st:"止まり"};
+const titleOf=id=>(CAT[id]&&CAT[id].title)||(MEM[id]&&MEM[id].title)||(LIST.find(x=>x.id===id)||{}).title||id;
+const HNM={B:"両手",R:"右手",L:"左手"};
+function logText(){const lim=new Date(Date.now()-14*864e5),limD=lim.getFullYear()+"-"+String(lim.getMonth()+1).padStart(2,"0")+"-"+String(lim.getDate()).padStart(2,"0");
+  const out=[`ピアノ練習の記録（${md(today())}まで・最近14日）`];
+  const ss=(LOG.ss||[]).filter(x=>x.d>=limD).slice(-25).reverse();
+  if(ss.length){out.push("","■ 最近の練習（新しい順）");
+    for(const x of ss){const k=Object.keys(KN).filter(q=>x[q]).map(q=>KN[q]+x[q]).join("・");
+      out.push(`${md(x.d)} ${new Date(x.ts).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})} ${titleOf(x.id)} ${x.m0}–${x.m1}小節 ${HNM[x.h]||""} ${x.md} 通し${x.n}回 ${Math.max(1,Math.round((x.sec||0)/60))}分 間違い・抜け${x.e}回${k?"・"+k:""}`)}}
+  const ids=Object.keys(LOG.p).filter(id=>(LOG.p[id].t||0)>=lim.getTime()).sort((a,b)=>(LOG.p[b].t||0)-(LOG.p[a].t||0));
+  if(ids.length)out.push("","■ 曲ごと（間違い・抜けは最近7日、ほかは14日）");
+  for(const id of ids){const P=LOG.p[id];out.push(`${titleOf(id)}：通し${P.n||0}回・計${Math.round((P.sec||0)/60)}分・最後に弾いた日 ${md(today(P.t))}`);
+    const top=c=>Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([m,k])=>`${+m+1}小節×${k}`).join("、");
+    const ed={};for(const e of Object.values(P.ed||{}))for(const [m,k] of Object.entries(e))ed[m]=(ed[m]||0)+k;
+    if(Object.keys(ed).length)out.push(`　間違い・抜け：${top(ed)}`);
+    const is={};for(const [d,e] of Object.entries(P.is||{})){if(d<limD)continue;for(const [m,c] of Object.entries(e))for(const [k,v] of Object.entries(c)){const z=is[k]=is[k]||{};z[m]=(z[m]||0)+v}}
+    for(const k of Object.keys(KN))if(is[k])out.push(`　${KN[k]}：${top(is[k])}`);
+    const T=LOG.tests[id];if(T&&(T.ok||(T.hist||[]).length))out.push(`　テスト：${T.ok?`合格（${md(T.d)}、♩=${T.bpm}）`:`${T.hist.length}回、最高 ${Math.round(Math.max(...T.hist.map(h=>h.acc))*100)}%`}`)}
+  const W=weakFeats();if(W.n0){out.push("","■ 弾き方ごとの間違いの割合（最近14日）",`全体 ${(W.base*100).toFixed(1)}%（${W.n0}か所）`);
+    for(const x of W.L)out.push(`${FNAME[x.f]}：${(x.r*100).toFixed(1)}%（全体の${x.ratio.toFixed(1)}倍）`)}
+  if(!ss.length&&!ids.length)out.push("","最近14日の練習記録はまだありません。");
+  return out.join("\n")}
+$("logcopy").onclick=async()=>{const t=logText(),ta=$("logtxt");ta.value=t;ta.hidden=false;
+  try{await navigator.clipboard.writeText(t);$("logst").textContent="コピーしました。チャットに貼ってください。"}
+  catch(e){ta.focus();ta.select();let ok=false;try{ok=document.execCommand("copy")}catch(x){}$("logst").textContent=ok?"コピーしました。チャットに貼ってください。":"自動でコピーできませんでした。下の文字を長押しして「すべてを選択」→「コピー」してください。"}};
 $("setov").onclick=e=>{if(e.target===$("setov"))$("setov").hidden=true};
 $("keyops").onclick=()=>{CFG.keyOps=!CFG.keyOps;saveCfg();drawSet()};
 
@@ -892,11 +1070,12 @@ function drawKeys(){const box=$("keys");box.textContent="";const span=window.inn
 $("keys").addEventListener("pointerdown",async e=>{const p=+e.target.dataset.p;if(!p||p<21||p>108)return;e.preventDefault();
   e.target.classList.add("on");setTimeout(()=>e.target.classList.remove("on"),180);
   noteOn(p,now());try{await ensureAudio();voice(p,ctx.currentTime,.5,.6)}catch(err){}});
+$("keys").addEventListener("pointerup",e=>{const p=+e.target.dataset.p;if(p)noteOff(p,now())});
 $("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=>{kbase=Math.min(96,kbase+12);drawKeys()};
 $("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
 window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 setTimeout(()=>{try{initMIDI()}catch(e){}},300);
-window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),rows:()=>ROWS,ink:()=>INK,S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,t:g.t,ps:g.notes.map(n=>n.p)}))};
+window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,rh:()=>rhStat,logText:()=>logText(),rows:()=>ROWS,ink:()=>INK,S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand)}))};
 
 /* 起動 */
 (async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();if(PASS)await Promise.race([syncRun(syncPull),new Promise(r=>setTimeout(r,4000))]);await refreshList();
