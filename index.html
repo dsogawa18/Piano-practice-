@@ -576,18 +576,18 @@ const ghErr=(r,what)=>new Error(r.status===401?"書き込み用の合鍵が正�
 /* 置き場所の記録を読む → {remote, sha} */
 async function ghRead(){const path="log/"+SY.id+".json";
   const r=await fetch(GH+"/contents/"+path+"?ref="+SB+"&t="+Date.now(),{headers:ghH(),cache:"no-store"});
-  if(r.status===404)return {remote:null,sha:null};if(!r.ok)throw ghErr(r,"読み込み");
+  if(r.status===404)return {remote:null,sha:null,at:0};if(!r.ok)throw ghErr(r,"読み込み");
   const j=await r.json();let txt=j.content?atob(j.content.replace(/\s/g,"")):"";
   if(!txt&&j.download_url){const r2=await fetch(j.download_url+"?t="+Date.now(),{cache:"no-store"});if(!r2.ok)throw ghErr(r2,"読み込み");txt=await r2.text()}
   const e=JSON.parse(txt);let remote;
   try{remote=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},SY.key,b64(e.data))))}catch(x){throw new Error("同期データを開けません")}
-  return {remote,sha:j.sha}}
+  return {remote,sha:j.sha,at:e.at||0}}
 async function ghWrite(sha,retry){const path="log/"+SY.id+".json";const body=JSON.stringify(LOG);
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const data=await crypto.subtle.encrypt({name:"AES-GCM",iv},SY.key,new TextEncoder().encode(body));
-  const put={message:"練習記録の同期",content:btoa(JSON.stringify({v:1,iv:u8b64(iv),data:u8b64(data)})),branch:SB};if(sha)put.sha=sha;
+  const put={message:"練習記録の同期",content:btoa(JSON.stringify({v:1,at:Date.now(),iv:u8b64(iv),data:u8b64(data)})),branch:SB};if(sha)put.sha=sha;
   const r=await fetch(GH+"/contents/"+path,{method:"PUT",headers:ghH(),body:JSON.stringify(put)});
-  if(r.ok){SY.lastHash=body;SY.dirty=false;return}
+  if(r.ok){SY.lastHash=body;SY.dirty=false;SY.at=Date.now();return}
   if(!retry&&(r.status===404||r.status===422)){/* 置き場所のブランチがまだ無ければ作る */
     const m=await fetch(GH+"/git/ref/heads/main",{headers:ghH(),cache:"no-store"});
     if(m.ok){const ms=(await m.json()).object.sha;const c=await fetch(GH+"/git/refs",{method:"POST",headers:ghH(),body:JSON.stringify({ref:"refs/heads/"+SB,sha:ms})});
@@ -596,14 +596,18 @@ async function ghWrite(sha,retry){const path="log/"+SY.id+".json";const body=JSO
   throw ghErr(r,"書き込み")}
 function merge(remote){const before=JSON.stringify(LOG),merged=mergeLog(LOG,remote),after=JSON.stringify(merged);
   if(after!==before){LOG=Object.assign({p:{},f:{},tests:{}},merged);try{localStorage.setItem("pp-log",after)}catch(x){}}return after!==before}
-const okSay=()=>{SY.last=Date.now();syncSay("他の端末と同期しました（"+hhmm(SY.last)+"）"+(GHT?"":"。この端末は記録を見るだけです"))};
+/* 表示は「実際に何が起きたか」をそのまま書く：保存先にある記録の時刻を出す */
+const okSay=()=>{SY.last=Date.now();
+  if(GHT)syncSay("この端末の記録を保存先に送りました（保存先の記録："+hhmm(SY.at||SY.last)+"時点）");
+  else if(!SY.at&&!SY.has)syncSay("まだ保存先に記録がありません。練習する端末（iPad）の「設定」→「書き込み用の合鍵」を入れて「保存」すると、記録が送られます。");
+  else syncSay("練習する端末の記録を読み込みました（"+(SY.at?hhmm(SY.at)+"に保存された記録":"保存の時刻は不明")+"）。この端末は見るだけです。")};
 async function syncPush(){if(!await syncKeys())return;clearTimeout(SY.timer);SY.timer=0;
   if(!GHT){SY.dirty=false;return}
   const body=JSON.stringify(LOG);if(body===SY.lastHash){SY.dirty=false;return}
   const x=await ghRead();const ch=merge(x.remote);await ghWrite(x.sha);okSay();if(ch)afterSync()}
 /* 置き場所の記録を取ってきて、この端末の記録と合わせる。この端末にしか無い記録があれば（書ける端末なら）置き場所にも書く */
 async function syncPull(){if(!await syncKeys())return false;
-  const x=await ghRead();const ch=merge(x.remote);
+  const x=await ghRead();SY.at=x.at;SY.has=!!x.remote;const ch=merge(x.remote);
   const rs=x.remote?JSON.stringify(mergeLog(x.remote,null)):"";
   if(GHT&&(!x.remote||JSON.stringify(mergeLog(x.remote,LOG))!==rs))await ghWrite(x.sha);else SY.lastHash=JSON.stringify(LOG);
   okSay();return ch}
