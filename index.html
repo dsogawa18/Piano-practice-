@@ -222,6 +222,16 @@ aside h2{margin:0;font-size:17px}
       <div style="flex:1"><b>他の端末との同期</b><div class="w">同じ合言葉を入れた端末どうしは、サイトを開くだけで練習記録・教本のおすすめ・テストの合格がそろいます（ふだんは押さなくて大丈夫です）。</div><div class="w" id="syncst2"></div></div>
       <button id="syncb">今すぐ同期</button>
     </div>
+    <details class="srow" id="ghrow" style="display:block">
+      <summary><b>練習する端末の設定：書き込み用の合鍵</b> <span class="w" id="ghst"></span></summary>
+      <div class="w" style="margin-top:6px">練習する端末（iPad）で一度だけ入れてください。見るだけの端末（iPhoneなど）には要りません。<br>
+      1. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHubの合鍵を作るページ</a>を開く（GitHubにログイン）<br>
+      2. 「Token name」に好きな名前（例：piano）、「Expiration」はできるだけ長く<br>
+      3. 「Repository access」で「Only select repositories」→「Piano-practice-」を選ぶ<br>
+      4. 「Permissions」の「Contents」を「Read and write」にする<br>
+      5. 下の「Generate token」を押し、出てきた文字列（github_pat_…）をコピーして下に貼る</div>
+      <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><input id="ghtok" type="password" autocomplete="off" placeholder="github_pat_…" style="flex:1;min-width:200px"><button id="ghsave">保存</button><button id="ghdel">消す</button></div>
+    </details>
     <div id="maprows" style="display:flex;flex-direction:column;gap:8px"></div>
     <p class="credit" id="uainfo"></p>
     <p class="credit">ピアノの音：Salamander Grand Piano（Alexander Holm, CC BY 3.0）</p>
@@ -485,9 +495,10 @@ function featG(){const last={},hist={R:[],L:[]};
 let LOG={p:{},f:{},tests:{}};try{const x=JSON.parse(localStorage.getItem("pp-log")||"null");if(x)LOG=Object.assign(LOG,x)}catch(e){}
 const saveLog=()=>{try{localStorage.setItem("pp-log",JSON.stringify(LOG))}catch(e){}syncDirty()};
 /* ---------- 他の端末との同期 ----------
-   合言葉から「置き場所の名前」と「鍵」を作り、記録を鍵をかけたまま無料の保存サービスに置く。
-   保存サービスからは中身は読めない。同じ合言葉の端末どうしは、開くだけで記録がそろう。 */
-const SYNC_URL="https://kvs.ix.workers.dev/piano-practice-sync/";
+   合言葉から「置き場所の名前」と「鍵」を作り、記録を鍵をかけたまま GitHub（このサイトと同じリポジトリの pp-sync ブランチ）に置く。
+   読むのはどの端末でもでき（合言葉が要る）、書くのは「書き込み用の合鍵（GitHub のトークン）」を入れた端末だけ。 */
+const GH="https://api.github.com/repos/dsogawa18/Piano-practice-",SB="pp-sync";
+let GHT="";try{GHT=localStorage.getItem("pp-gh")||""}catch(e){}
 let SY={id:null,key:null,pass:"",dirty:false,timer:0,last:0,lastHash:"",msg:"",busy:null};
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
 const u8b64=u=>{let t="";for(const c of new Uint8Array(u))t+=String.fromCharCode(c);return btoa(t)};
@@ -513,22 +524,42 @@ function mergeLog(A,B){const o=JSON.parse(JSON.stringify(A||{}));o.p=o.p||{};o.f
   return o}
 const syncSay=t=>{SY.msg=t;for(const i of ["syncst","syncst2"]){const e=document.getElementById(i);if(e)e.textContent=t}};
 const hhmm=t=>new Date(t).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
-async function syncPush(){if(!await syncKeys())return;clearTimeout(SY.timer);SY.timer=0;
-  const body=JSON.stringify(LOG);if(body===SY.lastHash){SY.dirty=false;return}
+const ghH=()=>{const h={Accept:"application/vnd.github+json"};if(GHT)h.Authorization="Bearer "+GHT;return h};
+const ghErr=(r,what)=>new Error(r.status===401?"書き込み用の合鍵が正しくないか、期限が切れています。設定で入れ直してください":r.status===403?(what+"が断られました（HTTP 403）。合鍵の「Contents」が「Read and write」か、少し時間をおいて試してください"):(what+" HTTP "+r.status));
+/* 置き場所の記録を読む → {remote, sha} */
+async function ghRead(){const path="log/"+SY.id+".json";
+  const r=await fetch(GH+"/contents/"+path+"?ref="+SB+"&t="+Date.now(),{headers:ghH(),cache:"no-store"});
+  if(r.status===404)return {remote:null,sha:null};if(!r.ok)throw ghErr(r,"読み込み");
+  const j=await r.json();let txt=j.content?atob(j.content.replace(/\s/g,"")):"";
+  if(!txt&&j.download_url){const r2=await fetch(j.download_url+"?t="+Date.now(),{cache:"no-store"});if(!r2.ok)throw ghErr(r2,"読み込み");txt=await r2.text()}
+  const e=JSON.parse(txt);let remote;
+  try{remote=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},SY.key,b64(e.data))))}catch(x){throw new Error("同期データを開けません")}
+  return {remote,sha:j.sha}}
+async function ghWrite(sha,retry){const path="log/"+SY.id+".json";const body=JSON.stringify(LOG);
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const data=await crypto.subtle.encrypt({name:"AES-GCM",iv},SY.key,new TextEncoder().encode(body));
-  const r=await fetch(SYNC_URL+SY.id,{method:"PUT",body:JSON.stringify({v:1,iv:u8b64(iv),data:u8b64(data)})});
-  if(!r.ok)throw new Error("HTTP "+r.status);SY.lastHash=body;SY.dirty=false;SY.last=Date.now();syncSay("他の端末と同期しました（"+hhmm(SY.last)+"）")}
-/* 置き場所の記録を取ってきて、この端末の記録と合わせる。この端末にしか無い記録があれば置き場所にも書く */
+  const put={message:"練習記録の同期",content:btoa(JSON.stringify({v:1,iv:u8b64(iv),data:u8b64(data)})),branch:SB};if(sha)put.sha=sha;
+  const r=await fetch(GH+"/contents/"+path,{method:"PUT",headers:ghH(),body:JSON.stringify(put)});
+  if(r.ok){SY.lastHash=body;SY.dirty=false;return}
+  if(!retry&&(r.status===404||r.status===422)){/* 置き場所のブランチがまだ無ければ作る */
+    const m=await fetch(GH+"/git/ref/heads/main",{headers:ghH(),cache:"no-store"});
+    if(m.ok){const ms=(await m.json()).object.sha;const c=await fetch(GH+"/git/refs",{method:"POST",headers:ghH(),body:JSON.stringify({ref:"refs/heads/"+SB,sha:ms})});
+      if(c.ok||c.status===422)return ghWrite(sha,true)}}
+  if(!retry&&r.status===409){const x=await ghRead();merge(x.remote);return ghWrite(x.sha,true)}
+  throw ghErr(r,"書き込み")}
+function merge(remote){const before=JSON.stringify(LOG),merged=mergeLog(LOG,remote),after=JSON.stringify(merged);
+  if(after!==before){LOG=Object.assign({p:{},f:{},tests:{}},merged);try{localStorage.setItem("pp-log",after)}catch(x){}}return after!==before}
+const okSay=()=>{SY.last=Date.now();syncSay("他の端末と同期しました（"+hhmm(SY.last)+"）"+(GHT?"":"。この端末は記録を見るだけです"))};
+async function syncPush(){if(!await syncKeys())return;clearTimeout(SY.timer);SY.timer=0;
+  if(!GHT){SY.dirty=false;return}
+  const body=JSON.stringify(LOG);if(body===SY.lastHash){SY.dirty=false;return}
+  const x=await ghRead();const ch=merge(x.remote);await ghWrite(x.sha);okSay();if(ch)afterSync()}
+/* 置き場所の記録を取ってきて、この端末の記録と合わせる。この端末にしか無い記録があれば（書ける端末なら）置き場所にも書く */
 async function syncPull(){if(!await syncKeys())return false;
-  const r=await fetch(SYNC_URL+SY.id+"?t="+Date.now(),{cache:"no-store"});let remote=null;
-  if(r.status!==404){if(!r.ok)throw new Error("HTTP "+r.status);const e=JSON.parse(await r.text());
-    try{remote=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},SY.key,b64(e.data))))}catch(x){throw new Error("同期データを開けません")}}
-  const before=JSON.stringify(LOG),merged=mergeLog(LOG,remote),after=JSON.stringify(merged);
-  if(after!==before){LOG=Object.assign({p:{},f:{},tests:{}},merged);try{localStorage.setItem("pp-log",after)}catch(x){}}
-  const rs=remote?JSON.stringify(mergeLog(remote,null)):"";
-  if(!remote||JSON.stringify(mergeLog(remote,LOG))!==rs)await syncPush();else{SY.lastHash=after;SY.last=Date.now();syncSay("他の端末と同期しました（"+hhmm(SY.last)+"）")}
-  return after!==before}
+  const x=await ghRead();const ch=merge(x.remote);
+  const rs=x.remote?JSON.stringify(mergeLog(x.remote,null)):"";
+  if(GHT&&(!x.remote||JSON.stringify(mergeLog(x.remote,LOG))!==rs))await ghWrite(x.sha);else SY.lastHash=JSON.stringify(LOG);
+  okSay();return ch}
 function syncRun(fn){if(!PASS)return Promise.resolve(false);if(SY.busy)return SY.busy.then(()=>syncRun(fn));
   SY.busy=fn().catch(e=>{syncSay("他の端末との同期ができませんでした（"+((e&&e.message)||e)+"）。記録はこの端末に残っています。");return false}).finally(()=>{SY.busy=null});return SY.busy}
 /* 練習中は書き込みを3分にまとめる。練習を止めた時・画面を閉じた時はすぐ書く */
@@ -538,6 +569,10 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 window.addEventListener("pagehide",syncNow);
 $("syncb").onclick=()=>{if(!PASS){syncSay("この端末にはまだ合言葉が入っていません。「曲を追加」で合言葉を入れると同期が始まります。");return}
   syncSay("同期しています…");syncRun(async()=>{SY.lastHash="";const ch=await syncPull();if(ch)afterSync();return ch})};
+const ghUI=()=>{$("ghst").textContent=GHT?"（この端末は設定済み）":"（未設定：この端末は見るだけ）"};
+$("ghsave").onclick=()=>{const v=$("ghtok").value.trim();if(!v){syncSay("合鍵を貼ってから「保存」を押してください。");return}
+  GHT=v;try{localStorage.setItem("pp-gh",v)}catch(e){}$("ghtok").value="";ghUI();syncSay("同期しています…");syncRun(async()=>{SY.lastHash="";const ch=await syncPull();if(ch)afterSync();return ch})};
+$("ghdel").onclick=()=>{GHT="";try{localStorage.removeItem("pp-gh")}catch(e){}ghUI();syncSay("この端末の合鍵を消しました。記録は見るだけになります。")};
 function afterSync(){try{if(!$("bookov").hidden)drawBook();if(CFG.lib==="book")refreshList().then(()=>{if(S)$("song").value=S.id})}catch(e){}}
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const md=d=>{const a=d.split("-");return (+a[1])+"/"+(+a[2])};
@@ -895,7 +930,7 @@ function drawSet(){$("keyops").setAttribute("aria-pressed",CFG.keyOps);const box
   for(const [p,k,w] of KEYS){const r=document.createElement("div");r.className="srow";
     r.innerHTML=`<span class="k">${k}</span><span class="w">${w}</span>`;const s=document.createElement("select");s.setAttribute("aria-label",k+"の操作");
     for(const [v,t] of ACTS)s.add(new Option(t,v));s.value=CFG.map[p]||"none";s.disabled=!CFG.keyOps;s.onchange=()=>{CFG.map[p]=s.value;saveCfg()};r.appendChild(s);box.appendChild(r)}}
-$("setb").onclick=()=>{drawSet();$("syncst2").textContent=SY.msg||(PASS?"まだ同期していません。":"この端末にはまだ合言葉が入っていません。");$("uainfo").textContent="端末情報："+navigator.userAgent+(db?"":"（保存場所なし）");$("setov").hidden=false};
+$("setb").onclick=()=>{drawSet();ghUI();$("syncst2").textContent=SY.msg||(PASS?"まだ同期していません。":"この端末にはまだ合言葉が入っていません。");$("uainfo").textContent="端末情報："+navigator.userAgent+(db?"":"（保存場所なし）");$("setov").hidden=false};
 $("setclose").onclick=()=>{$("setov").hidden=true};
 $("setov").onclick=e=>{if(e.target===$("setov"))$("setov").hidden=true};
 $("keyops").onclick=()=>{CFG.keyOps=!CFG.keyOps;saveCfg();drawSet()};
