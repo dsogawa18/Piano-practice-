@@ -111,6 +111,8 @@ aside h2{margin:0;font-size:17px}
 .bk .grid button{width:34px;min-width:0;height:30px;padding:0;font-size:12px;border-radius:6px;border:1px solid #d0cec7;background:#f1f0ec;color:var(--sub)}
 .bk .grid button.p{background:#fde7a6;border-color:#e3b22c;color:#6b4e00}
 .bk .grid button.d{background:#2e9a52;border-color:#2e9a52;color:#fff;font-weight:700}
+.bk .grid button.d{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
+.bk .grid small.bpm{font-size:9px;font-weight:400;opacity:.9}
 .bk .grid button.cur{outline:3px solid var(--red);outline-offset:1px}
 .bk .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--sub)}
 .bk .legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px;background:var(--c)}
@@ -245,6 +247,14 @@ aside h2{margin:0;font-size:17px}
       <button class="tg" id="keyops" aria-pressed="true" aria-label="鍵盤の端で操作する"></button>
     </div>
     <div class="srow">
+      <div style="flex:1"><b>ツェルニー 初級練習曲 Op.599 を表示する</b><div class="w">オフの間は、教本の一覧・教本メニュー・進み具合に出しません（記録は消えません）。</div></div>
+      <button class="tg hidebk" data-b="czerny599" aria-label="ツェルニー Op.599 を表示する"></button>
+    </div>
+    <div class="srow">
+      <div style="flex:1"><b>ツェルニー 110番練習曲 Op.453 を表示する</b><div class="w">オフの間は、教本の一覧・教本メニュー・進み具合に出しません（記録は消えません）。</div></div>
+      <button class="tg hidebk" data-b="czerny453" aria-label="ツェルニー Op.453 を表示する"></button>
+    </div>
+    <div class="srow">
       <div style="flex:1"><b>他の端末との同期</b><div class="w">同じ合言葉を入れた端末どうしは、サイトを開くだけで練習記録・教本のおすすめ・テストの合格がそろいます（ふだんは押さなくて大丈夫です）。</div><div class="w" id="syncst2"></div></div>
       <button id="syncb">今すぐ同期</button>
     </div>
@@ -332,10 +342,20 @@ const BOOKGROUPS=[["指の基礎トレーニング（毎日の準備運動）",[
  ["表現・音楽性の練習曲",[["burgmuller","ブルグミュラー 25の練習曲"],["czerny840","ツェルニー 50のメロディー練習曲 Op.840"]]],
  ["苦手な技術を短く集中練習",[["czerny821","ツェルニー 8小節の練習曲 Op.821"]]]];
 const BOOKS=BOOKGROUPS.flatMap(g=>g[1]);
-const bookItems=b=>Object.values(CAT).filter(c=>c.book===b&&!c.var).sort((x,y)=>x.no-y.no);
+/* 隠している教本（設定で出せる）。既定はツェルニー Op.599・Op.453（Op.139 から始めるため） */
+const bkHidden=b=>(CFG.hideBk||["czerny599","czerny453"]).includes(b);
+const bookItems=b=>bkHidden(b)?[]:Object.values(CAT).filter(c=>c.book===b&&!c.var).sort((x,y)=>x.no-y.no);
 /* ハノンのリズム違い（付点・逆付点）は同じ番号の別の楽譜。一覧には出さず、曲の横の切り替えで選ぶ */
 const baseOf=id=>(CAT[id]&&CAT[id].base)||id;
 const varsOf=id=>Object.values(CAT).filter(c=>c.base===baseOf(id));
+/* テストの合格：リズム違いがある番号は「そのまま・付点・逆付点」すべて合格して初めて合格 */
+const VN={"":"そのまま",dot:"付点",rdot:"逆付点"};
+const famOf=id=>{const b=CAT[baseOf(id)];return b?[b,...varsOf(id).sort((x,y)=>(x.var>y.var?1:-1))]:[]};
+const tOk=id=>!!(LOG.tests[id]&&LOG.tests[id].ok);
+const pieceOk=id=>{const f=famOf(id);return f.length?f.every(c=>tOk(c.id)):tOk(id)};
+const famBadge=id=>{const f=famOf(id);return f.length<2?"":f.map(c=>`${VN[c.var||""]}${tOk(c.id)?"✓♩="+LOG.tests[c.id].bpm:"－"}`).join("　")};
+/* 合格したときのテンポ（リズム違いがある番号は3つのうち遅い方） */
+const passBpm=id=>{const f=famOf(id),L=(f.length?f.map(c=>c.id):[id]).map(i=>LOG.tests[i]&&LOG.tests[i].ok?LOG.tests[i].bpm:null);return L.every(x=>x)?Math.min(...L):null};
 function rhyUI(){const el=$("rhy");const vs=S&&isBook(S.id)?varsOf(S.id):[];el.hidden=!vs.length;if(!vs.length)return;
   const cur=(CAT[S.id]&&CAT[S.id].var)||"";[...el.querySelectorAll("button")].forEach(b=>{const ok=!b.dataset.r||vs.some(c=>c.var===b.dataset.r);b.hidden=!ok;b.setAttribute("aria-pressed",b.dataset.r===cur);
     b.onclick=()=>{if(b.dataset.r===cur)return;const t=b.dataset.r?vs.find(c=>c.var===b.dataset.r):CAT[baseOf(S.id)];if(t)choose(t.id)}})}
@@ -346,7 +366,7 @@ async function refreshList(){
   const sel=$("song");sel.length=0;sel.textContent="";
   if(book){const ids=new Set(LIST.map(x=>x.id));LIST=[];
     for(const [b,name] of BOOKS){const its=bookItems(b).filter(c=>ids.has(c.id));if(!its.length)continue;const og=document.createElement("optgroup");og.label=name;
-      for(const c of its){const t=(LOG.tests[c.id]&&LOG.tests[c.id].ok?"✓ ":"")+c.title;og.appendChild(new Option(t,c.id));LIST.push({id:c.id,title:c.title})}sel.appendChild(og)}}
+      for(const c of its){const t=(pieceOk(c.id)?"✓ ":"")+c.title;og.appendChild(new Option(t,c.id));LIST.push({id:c.id,title:c.title})}sel.appendChild(og)}}
   else{LIST.sort((a,b)=>a.title.localeCompare(b.title,"ja"));for(const s of LIST)sel.add(new Option(s.title,s.id))}
   if(!LIST.length)sel.add(new Option(book?"教本がありません（合言葉を入れて読み込んでください）":"曲がありません",""));}
 const openAdd=()=>{try{$("pass").value=localStorage.getItem("pp-pass")||""}catch(e){}$("addmsg").textContent="";$("addov").hidden=false};
@@ -992,17 +1012,17 @@ function weakFeats(){let e0=0,n0=0;const A={};const lim=Date.now()-14*864e5;
   const base=n0?e0/n0:0,L=[];
   for(const f in A){const [e,n]=A[f];if(n<40||e<3)continue;const r=e/n;if(base>0&&r>=1.3*base)L.push({f,r,e,n,ratio:r/base})}
   return {base,n0,e0,L:L.sort((a,b)=>b.ratio-a.ratio)}}
-function hotSpots(){const out=[];for(const [id,P] of Object.entries(LOG.p)){if(!CAT[id]||!CAT[id].book)continue;const c={};
+function hotSpots(){const out=[];for(const [id,P] of Object.entries(LOG.p)){if(!CAT[id]||!CAT[id].book||bkHidden(CAT[id].book))continue;const c={};
     for(const ed of Object.values(P.ed||{}))for(const [m,k] of Object.entries(ed))c[m]=(c[m]||0)+k;
     let best=-1,bm=0;for(const m in c){const s=c[m]+(c[+m+1]||0);if(s>best){best=s;bm=+m}}
     if(best>=3)out.push({id,a:bm+1,b:Math.min((CAT[id].n||bm+2),bm+2),k:best})}
   return out.sort((x,y)=>y.k-x.k)}
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-function bookStat(c){const P=LOG.p[c.id],T=LOG.tests[c.id];return T&&T.ok?"d":(P&&(P.n||P.t))||varsOf(c.id).some(v=>LOG.p[v.id]&&(LOG.p[v.id].n||LOG.p[v.id].t))?"p":""}
+function bookStat(c){const P=LOG.p[c.id];return pieceOk(c.id)?"d":(P&&(P.n||P.t))||varsOf(c.id).some(v=>LOG.p[v.id]&&(LOG.p[v.id].n||LOG.p[v.id].t))?"p":""}
 function drawBook(){const box=$("bkbody");box.textContent="";const add=h=>{box.insertAdjacentHTML("beforeend",h)};
   const tab=CFG.bkTab||"menu";[...$("bktabs").querySelectorAll("button")].forEach(x=>{x.setAttribute("aria-pressed",x.dataset.t===tab);x.onclick=()=>{CFG.bkTab=x.dataset.t;saveCfg();drawBook();$("bookov").querySelector(".sheet").scrollTop=0}});
   if(!Object.values(CAT).some(c=>c.book)){add(`<p>教本のデータがまだ読み込まれていません。「曲」に切り替えて「曲を追加」から合言葉を入れてください。</p>`);return}
-  const ok=id=>LOG.tests[id]&&LOG.tests[id].ok;const btn=(id,a,b,label)=>`<button class="go" data-id="${id}" data-a="${a||""}" data-b="${b||""}">${label||"開く"}</button>`;
+  const ok=id=>pieceOk(id);const btn=(id,a,b,label)=>`<button class="go" data-id="${id}" data-a="${a||""}" data-b="${b||""}">${label||"開く"}</button>`;
   const groups=f=>{let h="";for(const [gname,gb] of BOOKGROUPS){if(!gb.some(([b])=>bookItems(b).length))continue;h+=`<p style="margin:6px 0 0;font-weight:bold">${gname}</p>`;
     for(const [b,name] of gb){const its=bookItems(b);if(its.length)h+=f(b,name,its)}}return h};
   let h="";
@@ -1011,7 +1031,7 @@ function drawBook(){const box=$("bkbody");box.textContent="";const add=h=>{box.i
   const W=weakFeats();
   if(W.n0<150)h+=`<div class="srow"><p><b>苦手の分析</b>：まだ記録が少ないので分析できません（弾いた音のまとまり ${W.n0}／150）。曲でも教本でも、「弾いた所で」か「テンポで」練習すると記録がたまります。</p></div>`;
   else if(!W.L.length)h+=`<div class="srow"><p><b>苦手の分析</b>：最近2週間の練習（${W.n0}か所）では、特に間違いが多い弾き方は見つかりませんでした（全体の間違い率 ${(W.base*100).toFixed(0)}%）。</p></div>`;
-  else for(const w of W.L.slice(0,2)){const cands=Object.values(CAT).filter(c=>c.book&&c.feat&&(c.feat[w.f]||0)>=.12).sort((x,y)=>(ok(x.id)-ok(y.id))||(y.feat[w.f]-x.feat[w.f])).slice(0,2);
+  else for(const w of W.L.slice(0,2)){const cands=Object.values(CAT).filter(c=>c.book&&!c.var&&!bkHidden(c.book)&&c.feat&&(c.feat[w.f]||0)>=.12).sort((x,y)=>(ok(x.id)-ok(y.id))||(y.feat[w.f]-x.feat[w.f])).slice(0,2);
     h+=`<div class="srow"><p><b>苦手そうな弾き方：${FNAME[w.f]}</b><br>最近2週間、ここでの間違い率が ${(w.r*100).toFixed(0)}%（全体は ${(W.base*100).toFixed(0)}%）でした。</p>`+
       (cands.length?cands.map(c=>`<p>おすすめ：${esc(c.title)}（この曲の約${Math.round(c.feat[w.f]*100)}%がこの弾き方${ok(c.id)?"・合格済み":""}）</p>${btn(c.id)}`).join(""):`<p>この弾き方が多い教本は、いま入っている中にはありません。</p>`)+`</div>`}
   /* 2. 各教本の次の1曲（合格していない一番若い番号） */
@@ -1025,7 +1045,7 @@ function drawBook(){const box=$("bkbody");box.textContent="";const add=h=>{box.i
   for(const x of hs)h+=`<div class="srow"><p><b>${esc(CAT[x.id].title)}</b> の ${x.a}〜${x.b}小節<br><span style="color:var(--sub);font-size:13px">最近7日で間違い・抜け ${x.k}回</span></p>${btn(x.id,x.a,x.b,"この小節を開く")}</div>`;
   h+=`</div>`}
   else{const all=Object.values(CAT).filter(c=>c.book);let D=0,Pn=0,Tn=0;
-    h=`<div class="legend"><span style="--c:#2e9a52">合格</span><span style="--c:#fde7a6">練習中</span><span style="--c:#f1f0ec">まだ</span><span style="--c:transparent;outline:0">数字は番号・押すと開く</span></div>`;
+    h=`<div class="legend"><span style="--c:#2e9a52">合格</span><span style="--c:#fde7a6">練習中</span><span style="--c:#f1f0ec">まだ</span><span style="--c:transparent;outline:0">数字は番号・押すと開く（合格のマスの小さい数字は合格したテンポ♩）</span></div>`;
     const GS=["指の基礎","テクニック","表現","短く集中"];const gi=Math.min(+(CFG.bkProgG||0),BOOKGROUPS.length-1);
     h+=`<div class="tabs sub" id="bkgtabs" role="tablist">${BOOKGROUPS.map((g,i)=>`<button data-g="${i}" role="tab" aria-pressed="${i===gi}">${GS[i]||g[0]}</button>`).join("")}</div><p style="margin:4px 0 8px;font-size:14px;color:var(--sub)">${esc(BOOKGROUPS[gi][0])}</p>`;
     for(const [gname,gb] of BOOKGROUPS)for(const [b] of gb){const its=bookItems(b);for(const c of its){const st=bookStat(c);if(st==="d")D++;else if(st==="p")Pn++}Tn+=its.length}
@@ -1033,13 +1053,14 @@ function drawBook(){const box=$("bkbody");box.textContent="";const add=h=>{box.i
       const pc=x=>(100*x/its.length).toFixed(1)+"%";
       let g=`<div class="bkcard"><div class="hd"><span>${name}</span><small>合格 ${d}・練習中 ${p}・全 ${its.length}</small></div><div class="pbar"><i class="d" style="width:${pc(d)}"></i><i class="p" style="width:${pc(p)}"></i></div><div class="grid">`;
       for(const c of its){const st=bookStat(c);const lab=c.no==null?shortT(c):Number.isInteger(c.no)?String(c.no):Math.floor(c.no)+"-"+Math.round(c.no%1*100);
-        g+=`<button class="go ${st}${c.id===CFG.lastBook?" cur":""}" data-id="${c.id}" title="${esc(shortT(c))}" aria-label="${esc(shortT(c))}（${st==="d"?"合格":st==="p"?"練習中":"まだ"}）">${esc(lab)}</button>`}
+        g+=`<button class="go ${st}${c.id===CFG.lastBook?" cur":""}" data-id="${c.id}" title="${esc(shortT(c))}${st==="d"?` 合格 ♩=${passBpm(c.id)}`:""}" aria-label="${esc(shortT(c))}（${st==="d"?`合格 ♩=${passBpm(c.id)}`:st==="p"?"練習中":"まだ"}）">${esc(lab)}${st==="d"?`<small class="bpm">${passBpm(c.id)}</small>`:""}</button>`}
       g+=`</div><details><summary style="font-weight:400;font-size:14px">1曲ずつの記録を見る</summary>`;
       for(const c of its){const P=LOG.p[c.id],T=LOG.tests[c.id];let st="まだ練習していません";
         if(P&&(P.n||P.t)){const cov=P.cov?Math.round(100*[...P.cov].filter(x=>x==="1").length/(c.n||P.cov.length)):0;
           st=`練習 ${P.n}回・${Math.round((P.sec||0)/60)}分・弾いた小節 ${cov}%・最後 ${new Date(P.t).toLocaleDateString("ja-JP",{month:"numeric",day:"numeric"})}`}
         const tt=T&&T.ok?`<span class="ok">合格</span> ${md(T.d)} ♩=${T.bpm}`:T&&T.hist&&T.hist.length?`テスト ${T.hist.length}回（最高 ${Math.round(Math.max(...T.hist.map(x=>x.acc))*100)}%）`:"";
-        g+=`<div class="srow"><div class="t">${esc(shortT(c))}<div class="s">${st}${tt?"・":""}${tt}</div></div>${btn(c.id)}</div>`}
+        const fb=famBadge(c.id);const tt2=fb?(pieceOk(c.id)?`<span class="ok">合格</span>（${fb}）`:`テスト ${fb}`):tt;
+        g+=`<div class="srow"><div class="t">${esc(shortT(c))}<div class="s">${st}${tt2?"・":""}${tt2}</div></div>${btn(c.id)}</div>`}
       return g+`</details></div>`})(b,name,its)}
     h=`<div class="bkcard"><div class="hd"><span>教本ぜんぶ</span><small>合格 ${D}・練習中 ${Pn}・全 ${Tn}</small></div><div class="pbar"><i class="d" style="width:${(100*D/Tn).toFixed(1)}%"></i><i class="p" style="width:${(100*Pn/Tn).toFixed(1)}%"></i></div></div>`+h}
   h+=`<p id="syncst" style="font-size:.85em;opacity:.7">${esc(SY.msg||(PASS?"他の端末と同期しています…":"合言葉を入れると、同じ合言葉の端末どうしで記録がそろいます。"))}</p>`;
@@ -1061,10 +1082,12 @@ function testStops(){let n=0,run=null;
 let testing=null;
 const pressSeg=(id,key,v)=>[...$(id).querySelectorAll("button")].forEach(b=>b.setAttribute("aria-pressed",b.dataset[key]===v));
 $("testb").onclick=()=>{if(!S||!isBook(S.id)){say("教本の曲を選んでからテストしてください。");return}
+  const fb=famBadge(S.id);
   const T=LOG.tests[S.id],base=S.tempo[0][1],cur=(T&&T.hist&&T.hist.length&&T.hist[T.hist.length-1].bpm)||base;
   const s=$("testbpm");s.length=0;const vs=new Set([cur,base]);for(let v=40;v<=200;v+=4)vs.add(v);
   [...vs].sort((a,b)=>a-b).forEach(v=>s.add(new Option(v+(v===base?"（楽譜の目安）":""),v)));s.value=cur;
-  $("testinfo").innerHTML=`<b>${esc(S.title)}</b>`+(T&&T.ok?`<br>合格済み（${md(T.d)}、♩=${T.bpm}）。もう一度受けることもできます。`:"");$("testov").hidden=false};
+  $("testinfo").innerHTML=`<b>${esc(S.title)}</b>`+(T&&T.ok?`<br>${fb?VN[CAT[S.id].var||""]+"は":""}合格済み（${md(T.d)}、♩=${T.bpm}）。もう一度受けることもできます。`:"")+
+    (fb?`<br>この番号は「そのまま・付点・逆付点」の3つすべてに合格すると合格になります。いま：${fb}（リズムは曲名の横のボタンで切り替え）`:"");$("testov").hidden=false};
 $("testclose").onclick=()=>{$("testov").hidden=true};
 $("teststart").onclick=()=>{$("testov").hidden=true;stopAll();
   testing={bpm:+$("testbpm").value,mode,rep:CFG.rep,hand:CFG.hand,from,to};
@@ -1083,13 +1106,16 @@ function testResult(){const t=testing;let tot=0,hitN=0,wr=0;
   c.innerHTML=`<div class="when">テスト ・ ♩=${t.bpm} ・ ${new Date().toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})}</div>`+
     `<p><b class="${ok?"":"r"}">${ok?"合格です！記録しました。":"今回は合格になりませんでした。"}</b></p>`+
     `<p>止まった所 ${stops}か所 ${stops?"✗":"✓"}・ミス ${err}回（抜け ${miss}・違う音 ${wr}）／目安 ${allow}回以内 ${err<=allow?"✓":"✗"}</p>`+
+    (famBadge(S.id)?`<p>${esc(shortT(CAT[baseOf(S.id)]))}：${famBadge(S.id)}${pieceOk(S.id)?"　→ 3つそろって合格です！":"（3つそろうと合格）"}</p>`:"")+
     (ok?"":`<p>合格の目安は「止まらずに最後まで通す」「ミスが${allow}回以内（全体の2%）」の2つです。合格しなくても次の曲に進めます。</p>`);
   const cards=$("cards");cards.querySelectorAll(".card.new").forEach(x=>x.classList.remove("new"));cards.prepend(c);$("fbempty").hidden=true;
-  endTest(true);refreshList().then(()=>{if(S)$("song").value=S.id});
+  endTest(true);refreshList().then(()=>{if(S)$("song").value=baseOf(S.id)});
   say(ok?`テスト合格：${S.title}（♩=${t.bpm}）を記録しました。`:`テスト終了：${stops?`止まった所 ${stops}か所・`:""}ミス ${err}回（目安 ${allow}回以内）。もう一度挑戦するか、次の曲に進めます。`)}
 
 /* 設定 */
-function drawSet(){$("keyops").setAttribute("aria-pressed",CFG.keyOps);const box=$("maprows");box.textContent="";
+function drawSet(){$("keyops").setAttribute("aria-pressed",CFG.keyOps);
+  document.querySelectorAll("button.hidebk").forEach(b=>{b.setAttribute("aria-pressed",!bkHidden(b.dataset.b));b.onclick=async()=>{const h=new Set(CFG.hideBk||["czerny599","czerny453"]);
+    if(h.has(b.dataset.b))h.delete(b.dataset.b);else h.add(b.dataset.b);CFG.hideBk=[...h];saveCfg();drawSet();if(CFG.lib==="book"){await refreshList();if(S)$("song").value=baseOf(S.id)}}});const box=$("maprows");box.textContent="";
   for(const [p,k,w] of KEYS){const r=document.createElement("div");r.className="srow";
     r.innerHTML=`<span class="k">${k}</span><span class="w">${w}</span>`;const s=document.createElement("select");s.setAttribute("aria-label",k+"の操作");
     for(const [v,t] of ACTS)s.add(new Option(t,v));s.value=CFG.map[p]||"none";s.disabled=!CFG.keyOps;s.onchange=()=>{CFG.map[p]=s.value;saveCfg()};r.appendChild(s);box.appendChild(r)}}
