@@ -369,6 +369,13 @@ async function choose(id){
       const pv=ROWS[k-1];if(!(pv&&pgOf(pv.y0)===pg)){/* ページの最初の段：上に空白が続く所まで */
         let y=Math.floor(r.y0),run=0,lim=Math.max(pg[1],r.y0-220);for(;y>lim;y--){if(blank(y)){if(++run>=14)break}else run=0}r.top=Math.max(pg[1],Math.min(r.top,y+run-4))}
       if(!(nx&&nx.y0<pe)){let y=Math.ceil(r.y1),run=0,lim=Math.min(pe,r.y1+220);for(;y<lim;y++){if(blank(y)){if(++run>=14)break}else run=0}r.bot=Math.min(pe,Math.max(r.bot,y-run+4))}});}
+  /* 段の音符（符頭）が切り取りの外に出ていたら、その段を広げる（となりの段と少し重なっても、音符が隠れないことを優先） */
+  ROWS.forEach(r=>{let lo=1e9,hi=-1e9;for(const m of r.ms){const e=S.M[m][7];if(e){lo=Math.min(lo,e[0]);hi=Math.max(hi,e[1])}}r.hlo=lo-16;r.hhi=hi+16});
+  ROWS.forEach(r=>{if(r.hhi<r.hlo)return;const pg=pgOf(r.y0);r.top=Math.max(pg[1],Math.min(r.top,r.hlo));r.bot=Math.min(pg[1]+pg[2],Math.max(r.bot,r.hhi))});
+  /* 広げた分がとなりの段に映り込む時は、となりの段の音符を隠さない範囲でとなりの段を詰める */
+  ROWS.forEach((r,k)=>{const nx=ROWS[k+1];if(!nx||pgOf(nx.y0)!==pgOf(r.y0))return;
+    if(r.bot>nx.top)nx.top=Math.max(nx.top,Math.min(r.bot,nx.hlo));
+    if(nx.top<r.bot)r.bot=Math.min(r.bot,Math.max(nx.top,r.hhi))});
   if(S!==d)return;
   const paper=document.createElement("div");paper.className="paper";
   rowEls=[];rects=[];markG=[];hotG=[];
@@ -720,7 +727,7 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
 /* 同じ鍵盤の音が0.05秒以内に2回届いたら、2回目は無視する（鍵盤のはね返りや、同じ音が2つの入力から届く時の重なり） */
 const lastOn={};
 function noteOn(p,t){
-  if(lastOn[p]!=null&&t-lastOn[p]>=0&&t-lastOn[p]<.05)return;lastOn[p]=t;
+  {const a=now();if(lastOn[p]!=null&&a-lastOn[p]<.05)return;lastOn[p]=a} /* 届いた時刻で比べる（入力ごとに時刻の基準が違っても重なりを見落とさない） */
   if(CFG.keyOps&&CFG.map[p]&&CFG.map[p]!=="none"){doAct(CFG.map[p]);return}
   if(!practicing)return;
   if(mode==="tempo")tempoNote(p,t);else followNote(p,t)}
@@ -737,8 +744,13 @@ function midiStatus(){const ins=[];try{access&&access.inputs.forEach(i=>{if(i.st
   const real=ins.filter(i=>!/^Session\s*\d/i.test(i.name||""));
   $("midi").classList.toggle("on",real.length>0);$("midit").textContent=real.length?real.map(i=>i.name).join("、")+" 接続中":"ピアノ未接続";
   ins.forEach(i=>i.onmidimessage=onMidi)}
-function onMidi(ev){const d=ev.data;if(!d||d.length<3)return;const s=d[0]&0xf0;
-  if(s===0x90&&d[2]>0){const ts=ev.timeStamp>0?ev.timeStamp/1000:now();noteOn(d[1],Math.min(ts,now()))}}
+/* 押している鍵盤：離す（ノートオフ）前に同じ鍵盤のノートオンがもう一度届いたら、1回の打鍵が2つの経路・チャンネルから
+   重ねて届いたものとして無視する（ピアノのデュアル音色、ネットワークMIDIの折り返しなど）。離した後の打ち直しは数える */
+const keyDown={};
+function onMidi(ev){const d=ev.data;if(!d||d.length<3)return;const s=d[0]&0xf0,p=d[1];
+  if(s===0x80||(s===0x90&&d[2]===0)){delete keyDown[p];return}
+  if(s===0x90){const a=now();if(keyDown[p]!=null&&a-keyDown[p]<.25)return;keyDown[p]=a;
+    const ts=ev.timeStamp>0?ev.timeStamp/1000:a;noteOn(p,Math.min(ts,a))}}
 let midiTry=0;
 function initMIDI(){
   if(!navigator.requestMIDIAccess){if(++midiTry<10){setTimeout(initMIDI,800);return}$("midit").textContent="このブラウザはMIDI非対応（画面の鍵盤で試せます）";return}
