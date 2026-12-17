@@ -247,6 +247,14 @@ aside h2{margin:0;font-size:17px}
       <button class="tg" id="keyops" aria-pressed="true" aria-label="鍵盤の端で操作する"></button>
     </div>
     <div class="srow">
+      <div style="flex:1"><b>ツェルニー 初級練習曲 Op.599 を表示する</b><div class="w">オフの間は、教本の一覧・教本メニュー・進み具合に出しません（記録は消えません）。</div></div>
+      <button class="tg hidebk" data-b="czerny599" aria-label="ツェルニー Op.599 を表示する"></button>
+    </div>
+    <div class="srow">
+      <div style="flex:1"><b>ツェルニー 110番練習曲 Op.453 を表示する</b><div class="w">オフの間は、教本の一覧・教本メニュー・進み具合に出しません（記録は消えません）。</div></div>
+      <button class="tg hidebk" data-b="czerny453" aria-label="ツェルニー Op.453 を表示する"></button>
+    </div>
+    <div class="srow">
       <div style="flex:1"><b>他の端末との同期</b><div class="w">同じ合言葉を入れた端末どうしは、サイトを開くだけで練習記録・教本のおすすめ・テストの合格がそろいます（ふだんは押さなくて大丈夫です）。</div><div class="w" id="syncst2"></div></div>
       <button id="syncb">今すぐ同期</button>
     </div>
@@ -334,7 +342,9 @@ const BOOKGROUPS=[["指の基礎トレーニング（毎日の準備運動）",[
  ["表現・音楽性の練習曲",[["burgmuller","ブルグミュラー 25の練習曲"],["czerny840","ツェルニー 50のメロディー練習曲 Op.840"]]],
  ["苦手な技術を短く集中練習",[["czerny821","ツェルニー 8小節の練習曲 Op.821"]]]];
 const BOOKS=BOOKGROUPS.flatMap(g=>g[1]);
-const bookItems=b=>Object.values(CAT).filter(c=>c.book===b&&!c.var).sort((x,y)=>x.no-y.no);
+/* 隠している教本（設定で出せる）。既定はツェルニー Op.599・Op.453（Op.139 から始めるため） */
+const bkHidden=b=>(CFG.hideBk||["czerny599","czerny453"]).includes(b);
+const bookItems=b=>bkHidden(b)?[]:Object.values(CAT).filter(c=>c.book===b&&!c.var).sort((x,y)=>x.no-y.no);
 /* ハノンのリズム違い（付点・逆付点）は同じ番号の別の楽譜。一覧には出さず、曲の横の切り替えで選ぶ */
 const baseOf=id=>(CAT[id]&&CAT[id].base)||id;
 const varsOf=id=>Object.values(CAT).filter(c=>c.base===baseOf(id));
@@ -1002,7 +1012,7 @@ function weakFeats(){let e0=0,n0=0;const A={};const lim=Date.now()-14*864e5;
   const base=n0?e0/n0:0,L=[];
   for(const f in A){const [e,n]=A[f];if(n<40||e<3)continue;const r=e/n;if(base>0&&r>=1.3*base)L.push({f,r,e,n,ratio:r/base})}
   return {base,n0,e0,L:L.sort((a,b)=>b.ratio-a.ratio)}}
-function hotSpots(){const out=[];for(const [id,P] of Object.entries(LOG.p)){if(!CAT[id]||!CAT[id].book)continue;const c={};
+function hotSpots(){const out=[];for(const [id,P] of Object.entries(LOG.p)){if(!CAT[id]||!CAT[id].book||bkHidden(CAT[id].book))continue;const c={};
     for(const ed of Object.values(P.ed||{}))for(const [m,k] of Object.entries(ed))c[m]=(c[m]||0)+k;
     let best=-1,bm=0;for(const m in c){const s=c[m]+(c[+m+1]||0);if(s>best){best=s;bm=+m}}
     if(best>=3)out.push({id,a:bm+1,b:Math.min((CAT[id].n||bm+2),bm+2),k:best})}
@@ -1021,7 +1031,7 @@ function drawBook(){const box=$("bkbody");box.textContent="";const add=h=>{box.i
   const W=weakFeats();
   if(W.n0<150)h+=`<div class="srow"><p><b>苦手の分析</b>：まだ記録が少ないので分析できません（弾いた音のまとまり ${W.n0}／150）。曲でも教本でも、「弾いた所で」か「テンポで」練習すると記録がたまります。</p></div>`;
   else if(!W.L.length)h+=`<div class="srow"><p><b>苦手の分析</b>：最近2週間の練習（${W.n0}か所）では、特に間違いが多い弾き方は見つかりませんでした（全体の間違い率 ${(W.base*100).toFixed(0)}%）。</p></div>`;
-  else for(const w of W.L.slice(0,2)){const cands=Object.values(CAT).filter(c=>c.book&&c.feat&&(c.feat[w.f]||0)>=.12).sort((x,y)=>(ok(x.id)-ok(y.id))||(y.feat[w.f]-x.feat[w.f])).slice(0,2);
+  else for(const w of W.L.slice(0,2)){const cands=Object.values(CAT).filter(c=>c.book&&!c.var&&!bkHidden(c.book)&&c.feat&&(c.feat[w.f]||0)>=.12).sort((x,y)=>(ok(x.id)-ok(y.id))||(y.feat[w.f]-x.feat[w.f])).slice(0,2);
     h+=`<div class="srow"><p><b>苦手そうな弾き方：${FNAME[w.f]}</b><br>最近2週間、ここでの間違い率が ${(w.r*100).toFixed(0)}%（全体は ${(W.base*100).toFixed(0)}%）でした。</p>`+
       (cands.length?cands.map(c=>`<p>おすすめ：${esc(c.title)}（この曲の約${Math.round(c.feat[w.f]*100)}%がこの弾き方${ok(c.id)?"・合格済み":""}）</p>${btn(c.id)}`).join(""):`<p>この弾き方が多い教本は、いま入っている中にはありません。</p>`)+`</div>`}
   /* 2. 各教本の次の1曲（合格していない一番若い番号） */
@@ -1103,7 +1113,9 @@ function testResult(){const t=testing;let tot=0,hitN=0,wr=0;
   say(ok?`テスト合格：${S.title}（♩=${t.bpm}）を記録しました。`:`テスト終了：${stops?`止まった所 ${stops}か所・`:""}ミス ${err}回（目安 ${allow}回以内）。もう一度挑戦するか、次の曲に進めます。`)}
 
 /* 設定 */
-function drawSet(){$("keyops").setAttribute("aria-pressed",CFG.keyOps);const box=$("maprows");box.textContent="";
+function drawSet(){$("keyops").setAttribute("aria-pressed",CFG.keyOps);
+  document.querySelectorAll("button.hidebk").forEach(b=>{b.setAttribute("aria-pressed",!bkHidden(b.dataset.b));b.onclick=async()=>{const h=new Set(CFG.hideBk||["czerny599","czerny453"]);
+    if(h.has(b.dataset.b))h.delete(b.dataset.b);else h.add(b.dataset.b);CFG.hideBk=[...h];saveCfg();drawSet();if(CFG.lib==="book"){await refreshList();if(S)$("song").value=baseOf(S.id)}}});const box=$("maprows");box.textContent="";
   for(const [p,k,w] of KEYS){const r=document.createElement("div");r.className="srow";
     r.innerHTML=`<span class="k">${k}</span><span class="w">${w}</span>`;const s=document.createElement("select");s.setAttribute("aria-label",k+"の操作");
     for(const [v,t] of ACTS)s.add(new Option(t,v));s.value=CFG.map[p]||"none";s.disabled=!CFG.keyOps;s.onchange=()=>{CFG.map[p]=s.value;saveCfg()};r.appendChild(s);box.appendChild(r)}}
