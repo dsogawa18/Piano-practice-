@@ -154,6 +154,9 @@ aside h2{margin:0;font-size:17px}
     <button data-l="book" aria-pressed="false">教本</button>
   </div>
   <select id="song" aria-label="曲"></select>
+  <div class="seg" id="rhy" role="group" aria-label="リズム" hidden>
+    <button data-r="">そのまま</button><button data-r="dot">付点</button><button data-r="rdot">逆付点</button>
+  </div>
   <button id="add">曲を追加</button>
   <input type="file" id="file" accept=".json,application/json" multiple hidden>
   <span class="lab">進み方</span>
@@ -329,7 +332,13 @@ const BOOKGROUPS=[["指の基礎トレーニング（毎日の準備運動）",[
  ["表現・音楽性の練習曲",[["burgmuller","ブルグミュラー 25の練習曲"],["czerny840","ツェルニー 50のメロディー練習曲 Op.840"]]],
  ["苦手な技術を短く集中練習",[["czerny821","ツェルニー 8小節の練習曲 Op.821"]]]];
 const BOOKS=BOOKGROUPS.flatMap(g=>g[1]);
-const bookItems=b=>Object.values(CAT).filter(c=>c.book===b).sort((x,y)=>x.no-y.no);
+const bookItems=b=>Object.values(CAT).filter(c=>c.book===b&&!c.var).sort((x,y)=>x.no-y.no);
+/* ハノンのリズム違い（付点・逆付点）は同じ番号の別の楽譜。一覧には出さず、曲の横の切り替えで選ぶ */
+const baseOf=id=>(CAT[id]&&CAT[id].base)||id;
+const varsOf=id=>Object.values(CAT).filter(c=>c.base===baseOf(id));
+function rhyUI(){const el=$("rhy");const vs=S&&isBook(S.id)?varsOf(S.id):[];el.hidden=!vs.length;if(!vs.length)return;
+  const cur=(CAT[S.id]&&CAT[S.id].var)||"";[...el.querySelectorAll("button")].forEach(b=>{const ok=!b.dataset.r||vs.some(c=>c.var===b.dataset.r);b.hidden=!ok;b.setAttribute("aria-pressed",b.dataset.r===cur);
+    b.onclick=()=>{if(b.dataset.r===cur)return;const t=b.dataset.r?vs.find(c=>c.var===b.dataset.r):CAT[baseOf(S.id)];if(t)choose(t.id)}})}
 const shortT=c=>c.title.replace(/^.*?(第\d+番)/,"$1");
 async function refreshList(){
   const all=await allKeys();const book=CFG.lib==="book";
@@ -388,7 +397,7 @@ async function choose(id){
   stopAll();
   const d=id&&await getSong(id);
   if(!d){showWelcome();return}
-  S=d;N=S.M.length;try{FLATM=keySides()}catch(e){FLATM=[]}CFG.last=id;if(isBook(id))CFG.lastBook=id;else CFG.lastSong=id;saveCfg();$("song").value=id;
+  S=d;N=S.M.length;try{FLATM=keySides()}catch(e){FLATM=[]}CFG.last=id;if(isBook(id))CFG.lastBook=id;else CFG.lastSong=id;saveCfg();$("song").value=baseOf(id);rhyUI();
   urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
   const imgURL={};for(const [src] of S.pages){const u=S.images&&S.images[src];if(u)imgURL[src]=u}
   /* 段（システム）ごとに分ける */
@@ -967,7 +976,7 @@ $("rep").onclick=()=>{CFG.rep=!CFG.rep;saveCfg();repUI()};
 /* ---------- 曲と教本の切り替え ---------- */
 function libUI(){$("tbm").hidden=$("testb").hidden=CFG.lib!=="book";$("add").hidden=CFG.lib==="book"}
 seg("lib","l",CFG.lib,async v=>{stopAll();CFG.lib=v;saveCfg();libUI();await refreshList();
-  const want=v==="book"?CFG.lastBook:CFG.lastSong;const id=LIST.find(s=>s.id===want)?want:LIST[0]&&LIST[0].id;
+  const want=v==="book"?CFG.lastBook:CFG.lastSong;const id=want&&LIST.find(s=>s.id===baseOf(want))?want:LIST[0]&&LIST[0].id;
   if(id)choose(id).catch(e=>report("楽譜の表示 "+(e&&(e.name+" "+e.message))));else if(v==="book"){showWelcome();say("教本を使うには、合言葉を入れて曲データを読み込んでください。")}});
 libUI();
 const openPiece=async(id,a,b)=>{$("bookov").hidden=true;if(CFG.lib!=="book"){CFG.lib="book";saveCfg();libUI();[...$("lib").querySelectorAll("button")].forEach(x=>x.setAttribute("aria-pressed",x.dataset.l==="book"));await refreshList()}
@@ -985,7 +994,7 @@ function hotSpots(){const out=[];for(const [id,P] of Object.entries(LOG.p)){if(!
     if(best>=3)out.push({id,a:bm+1,b:Math.min((CAT[id].n||bm+2),bm+2),k:best})}
   return out.sort((x,y)=>y.k-x.k)}
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-function bookStat(c){const P=LOG.p[c.id],T=LOG.tests[c.id];return T&&T.ok?"d":P&&(P.n||P.t)?"p":""}
+function bookStat(c){const P=LOG.p[c.id],T=LOG.tests[c.id];return T&&T.ok?"d":(P&&(P.n||P.t))||varsOf(c.id).some(v=>LOG.p[v.id]&&(LOG.p[v.id].n||LOG.p[v.id].t))?"p":""}
 function drawBook(){const box=$("bkbody");box.textContent="";const add=h=>{box.insertAdjacentHTML("beforeend",h)};
   const tab=CFG.bkTab||"menu";[...$("bktabs").querySelectorAll("button")].forEach(x=>{x.setAttribute("aria-pressed",x.dataset.t===tab);x.onclick=()=>{CFG.bkTab=x.dataset.t;saveCfg();drawBook();$("bookov").querySelector(".sheet").scrollTop=0}});
   if(!Object.values(CAT).some(c=>c.book)){add(`<p>教本のデータがまだ読み込まれていません。「曲」に切り替えて「曲を追加」から合言葉を入れてください。</p>`);return}
@@ -1121,7 +1130,7 @@ window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??
 
 /* 起動 */
 (async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();if(PASS)await Promise.race([syncRun(syncPull),new Promise(r=>setTimeout(r,4000))]);await refreshList();
-  const id=CFG.last&&LIST.find(s=>s.id===CFG.last)?CFG.last:LIST[0]&&LIST[0].id;choose(id).catch(e=>report("楽譜の表示 "+(e&&(e.name+" "+e.message))))})();
+  const id=CFG.last&&LIST.find(s=>s.id===baseOf(CFG.last))?CFG.last:LIST[0]&&LIST[0].id;choose(id).catch(e=>report("楽譜の表示 "+(e&&(e.name+" "+e.message))))})();
 }
 </script>
 </body>
