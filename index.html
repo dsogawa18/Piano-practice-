@@ -52,6 +52,9 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 .hot rect.rh{fill:rgba(60,140,255,.22);stroke:rgba(40,110,230,.75)}
 .hot text.rh{fill:#1f5fc4}
 .card .no.rh{color:#1f5fc4}
+.hot rect.st{fill:rgba(40,170,90,.22);stroke:rgba(20,140,70,.8)}
+.hot text.st{fill:#13804a}
+.card .no.st{color:#13804a}
 #midimon{font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin-top:4px}
 #logtxt{width:100%;height:180px;font-size:12px;margin-top:6px}
 .mk text{font:700 24px "Zen Kaku Gothic New",sans-serif;fill:var(--red);paint-order:stroke;stroke:#fff;stroke-width:6px}
@@ -862,7 +865,7 @@ function addMark(m,x,kind,text,ph){const r=markG[rowOf[m]];if(!r)return;const k=
 function startPractice(){
   if(!S){say("先に曲を読み込んでください。");return}
   if(!G.length){say("この区間には弾く音がありません。");return}
-  freeEnd();stopDemo();build();clearMarks();practicing=true;pass=1;errStat={};rhStat={};actT=now();act=0;ssStart();resetPass(0);
+  freeEnd();stopDemo();build();clearMarks();practicing=true;pass=1;errStat={};rhStat={};stStat={};actT=now();act=0;ssStart();resetPass(0);
   $("go").textContent="■ 練習を止める";$("go").classList.add("on");
 }
 function resetPass(startIdx){
@@ -956,7 +959,10 @@ let errStat={};
 const NUMS="①②③";
 /* 押し間違いが多い所を譜面に蛍光ペンで示す。次のまとめが出るまで（曲を変えるまで）残す */
 function clearHot(){hotG.forEach(g=>g&&(g.textContent=""))}
-function showHot(L,RL){clearHot();
+function showHot(L,RL,SL){clearHot();
+  (SL||[]).forEach((x,i)=>{const g=x.g,M=S.M[g.m],r=hotG[rowOf[g.m]];if(!r)return;
+    svg("rect",{class:"st",x:g.x-34,y:M[2]+4,width:24,height:Math.max(0,M[3]-M[2]-8),rx:8},r);
+    svg("text",{class:"st",x:g.x-22,y:M[2]-8,"text-anchor":"middle"},r).textContent=ST_NUMS[i]});
   (RL||[]).forEach((x,i)=>{const g=x.g,M=S.M[g.m],r=hotG[rowOf[g.m]];if(!r)return;
     svg("rect",{class:"rh",x:g.x-20,y:M[2]+4,width:40,height:Math.max(0,M[3]-M[2]-8),rx:10},r);
     svg("text",{class:"rh",x:g.x,y:M[3]+20,"text-anchor":"middle"},r).textContent=RH_NUMS[i]});
@@ -1010,16 +1016,29 @@ function rhText(x){const k=Object.entries(x.kinds).sort((a,b)=>b[1]-a[1])[0][0],
     k==="rev"?`長い音と短い音が楽譜と逆になっています`:
     k==="uneven"?`同じ長さのはずの音の間隔がそろっていません（${late?"遅れて":"早く"}入りがち）`:
     `長短の差が楽譜より大きくなっています（${late?"遅れて":"早く"}入りがち）`}
+/* 厳しめ：止まることが多い所。いまの速さ（その回の音の間隔の中央値）で、前の音から3倍以上（1秒以上）空いた所を止まりとする。
+   テンポの遅さは指摘しない。3回のうち2回以上止まった所をまとめに出す */
+let stStat={};
+const ST_NUMS="❶❷❸";
+function stopPass(){if(mode!=="follow"||CFG.judge==="loose"||testing)return;
+  const P=G.filter(g=>!g.skip&&g.first!=null);if(P.length<3)return;
+  const rat=[];for(let i=1;i<P.length;i++){const e=P[i].t-P[i-1].t,a=P[i].first-P[i-1].first;if(e>0&&a>0)rat.push(a/e)}
+  if(!rat.length)return;rat.sort((a,b)=>a-b);const k0=rat[rat.length>>1];const seen=new Set();
+  for(let i=1;i<P.length;i++){const g=P[i],e=g.t-P[i-1].t,a=g.first-P[i-1].first;if(!(e>0)||a<=Math.max(1.0,3*e*k0))continue;
+    const key=g.m*100+g.beat;const x=stStat[key]=stStat[key]||{g,n:0,passes:new Set(),sec:0};x.n++;x.passes.add(pass);x.sec+=a;
+    if(!seen.has(g.m)){seen.add(g.m);logIss(g.m,"st")}}}
 function emitHot(){const L=Object.values(errStat).filter(x=>x.n>=2).sort((a,b)=>b.passes.size-a.passes.size||b.n-a.n).slice(0,3);
   const RL=Object.values(rhStat).filter(x=>x.passes.size>=2).sort((a,b)=>b.passes.size-a.passes.size||Math.abs(b.dev)-Math.abs(a.dev)).slice(0,3);
+  const SL=Object.values(stStat).filter(x=>x.passes.size>=2).sort((a,b)=>b.passes.size-a.passes.size||b.sec-a.sec).slice(0,3);
   const c=document.createElement("div");c.className="card new hot";
   c.innerHTML=`<div class="when">${pass-2}〜${pass}回目のまとめ ・ 押し間違いが多い所</div>`+(L.length?L.map((x,i)=>`<p><span class="no">${NUMS[i]}</span> <b class="r">${where(x.g)}</b>　3回のうち${x.passes.size}回で間違い（計${x.n}回）</p>`).join(""):`<p>くり返し間違える所はありませんでした</p>`)+
-    `<div class="when">リズムがくずれやすい所（止まった所は除く）</div>`+(RL.length?RL.map((x,i)=>`<p><span class="no rh">${RH_NUMS[i]}</span> <b>${where(x.g)}</b>　${rhText(x)}</p>`).join(""):`<p>リズムはおおむね楽譜どおりでした</p>`);
-  showHot(L,RL);
+    `<div class="when">リズムがくずれやすい所（止まった所は除く）</div>`+(RL.length?RL.map((x,i)=>`<p><span class="no rh">${RH_NUMS[i]}</span> <b>${where(x.g)}</b>　${rhText(x)}</p>`).join(""):`<p>リズムはおおむね楽譜どおりでした</p>`)+
+    `<div class="when">止まることが多い所（その音の前で手が止まる）</div>`+(SL.length?SL.map((x,i)=>`<p><span class="no st">${ST_NUMS[i]}</span> <b>${where(x.g)}</b>の前　3回のうち${x.passes.size}回で止まりました（平均${(x.sec/x.n).toFixed(1)}秒）</p>`).join(""):`<p>くり返し止まる所はありませんでした</p>`);
+  showHot(L,RL,SL);
   const cards=$("cards");cards.querySelectorAll(".card.new").forEach(x=>x.classList.remove("new"));cards.prepend(c);$("fbempty").hidden=true;$("fb").scrollTop=0;$("fb").scrollLeft=0}
-function finishPass(){emit(curPh);rhythmPass();logPass(true);
+function finishPass(){emit(curPh);rhythmPass();stopPass();logPass(true);
   if(testing){testResult();stopPractice();return}
-  if(mode==="follow"&&CFG.judge!=="loose"&&CFG.rep&&pass%3===0){emitHot();errStat={};rhStat={}}
+  if(mode==="follow"&&CFG.judge!=="loose"&&CFG.rep&&pass%3===0){emitHot();errStat={};rhStat={};stStat={}}
   if(CFG.rep&&practicing){pass++;$("rep").textContent=`反復 ON・${pass}回目`;
     setTimeout(()=>{if(practicing)resetPass(0)},mode==="tempo"?600:300)}
   else stopPractice("最後まで弾きました。")}
@@ -1711,7 +1730,7 @@ $("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=
 $("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
 window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 setTimeout(()=>{try{initMIDI()}catch(e){}},300);
-window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,dq:()=>dq};
+window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,st:()=>stStat,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,dq:()=>dq};
 
 /* 起動 */
 (async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();if(PASS)await Promise.race([syncRun(syncPull),new Promise(r=>setTimeout(r,4000))]);await refreshList();
