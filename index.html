@@ -1020,6 +1020,10 @@ function rhText(x){const k=Object.entries(x.kinds).sort((a,b)=>b[1]-a[1])[0][0],
    完全に止まった所も含む。テンポの遅さは指摘しない。3回のうち2回以上詰まった所をまとめに出す */
 let stStat={};
 const ST_NUMS="❶❷❸";
+/* 詰まった所：P の中で、いまの速さ k0 の2倍以上かつ0.3秒以上遅れて入った音 */
+function stuckScan(P,k0){const out=[];for(let i=1;i<P.length;i++){const g=P[i],e=g.t-P[i-1].t,a=g.first-P[i-1].first,ex=e*k0;if(e>0&&a>=2*ex&&a-ex>=.3)out.push({g,late:a-ex})}return out}
+function paceNow(){const P=G.filter(g=>!g.skip&&g.first!=null);const rat=[];for(let i=1;i<P.length;i++){const e=P[i].t-P[i-1].t,a=P[i].first-P[i-1].first;if(e>0&&a>0)rat.push(a/e)}
+  if(!rat.length)return null;rat.sort((a,b)=>a-b);return rat[rat.length>>1]}
 function stopPass(){if(mode!=="follow"||CFG.judge==="loose"||testing)return;
   const P=G.filter(g=>!g.skip&&g.first!=null);if(P.length<3)return;
   const rat=[];for(let i=1;i<P.length;i++){const e=P[i].t-P[i-1].t,a=P[i].first-P[i-1].first;if(e>0&&a>0)rat.push(a/e)}
@@ -1161,7 +1165,7 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
     L.push(`<b class="r">${HN[w.exp.hand]}</b> ${where(w.g)}：${nm(w.exp.p,w.g.m)} のところで ${same?"オクターブ違いの ":""}${nm(w.p,w.g.m)}`)}
   const seen=new Set();
   for(const x of r.miss){const k=x.g.m+":"+(x.orn?"o"+x.g.beat:x.n.p);if(seen.has(k))continue;seen.add(k);L.push(x.orn?`<b class="r">${HN[x.n.hand]}</b> ${where(x.g)}の <b>装飾音</b>（${x.orn}）が抜けました`:`<b class="r">${HN[x.n.hand]}</b> ${where(x.g)}の ${nm(x.n.p,x.g.m)} が抜けました`)}
-  const strict=mode==="follow"&&CFG.judge!=="loose"; /* 厳しめでは音だけを指摘し、テンポや止まりは指摘しない */
+  const strict=mode==="follow"&&CFG.judge!=="loose"; /* 厳しめでは音・リズム・詰まりを指摘し、テンポの速さや拍のずれは指摘しない */
   const follow=mode==="follow";
   if(!strict&&!follow)for(const s of r.stop){L.push(`<b>止まり</b> ${where(s.g)}の前で${s.gap.toFixed(1)}秒止まりました`);logIss(s.g.m,"st")}
   /* ゆるめ：楽譜のテンポではなく、いま弾いているテンポを基準に拍を見る。
@@ -1194,6 +1198,14 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
   if(mode==="tempo"&&r.tim.length>=4){const avg=r.tim.reduce((a,b)=>a+b,0)/r.tim.length;
     if(avg<-.05)L.push(`<b>テンポ</b> 全体に少し早め（平均${Math.round(-avg*1000)}ミリ秒）`);else if(avg>.05)L.push(`<b>テンポ</b> 全体に少し遅れ気味（平均${Math.round(avg*1000)}ミリ秒）`)}
   /* テンポで・ゆるめ：リズム（厳しめは通した後にまとめて出す）。ゆるめの1か所ずつのずれは上の「拍」で出す */
+  /* 厳しめ：その回のこのフレーズの詰まりとリズムのくずれ（3回ごとのまとめとは別に、1回ごとにも出す） */
+  if(strict&&!testing){const P=G.filter(g=>phraseOf(g.si)===ph&&!g.skip&&g.first!=null),k0=paceNow();
+    if(P.length>=2&&k0){const st=stuckScan(P,k0),near=new Set();
+      for(const x of st.slice().sort((a,b)=>b.late-a.late).slice(0,2))L.push(`<b>詰まり</b> ${where(x.g)}の前で${x.late.toFixed(1)}秒詰まりました`);
+      for(const x of st){const i=G.indexOf(x.g);for(const j of [i-1,i,i+1])if(G[j])near.add(G[j])}
+      const r2=rhythmScan(G.filter(g=>phraseOf(g.si)===ph));
+      if(r2.all)L.push(`<b>リズム</b> 全体に楽譜と違います。${rhAllText(r2)}`);
+      else for(const v of r2.bad.filter(v=>!near.has(v.g)).sort((a,b)=>Math.abs(b.dev)-Math.abs(a.dev)).slice(0,2))L.push(`<b>リズム</b> ${where(v.g)}：${rhText({kinds:{[v.kind]:1},dev:v.dev})}`)}}
   if(!strict){const r2=rhythmScan(G.filter(g=>phraseOf(g.si)===ph));
     if(r2.all){L.unshift(`<b class="r">リズム</b> 全体に楽譜と違います。${rhAllText(r2)}`);logRh(r2)}
     else if(!follow&&r2.bad.length){for(const v of r2.bad.slice().sort((a,b)=>Math.abs(b.dev)-Math.abs(a.dev)).slice(0,2))L.push(`<b>リズム</b> ${where(v.g)}：${rhText({kinds:{[v.kind]:1},dev:v.dev})}`);logRh(r2)}}
