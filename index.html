@@ -90,6 +90,14 @@ aside h2{margin:0;font-size:17px}
 .tg[aria-pressed=true]{background:var(--ink)}
 .tg[aria-pressed=true]::after{left:29px}
 .credit{font-size:12px;color:var(--sub)}
+#mtp{position:fixed;right:14px;top:64px;width:min(400px,calc(100vw - 28px));max-height:80vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.22);padding:14px 16px;display:flex;flex-direction:column;gap:10px;z-index:9}
+#mtp[hidden]{display:none}
+#mtp .l{display:flex;align-items:center;gap:8px}
+#mtp .l>b{flex:1;font-size:15px}
+#mtp .l>button{flex:1;padding:0 6px}
+#mtp .l>input{flex:2;min-height:44px;accent-color:var(--ink)}
+#mtp #mtnow{flex:2;text-align:center;font-size:24px;font-variant-numeric:tabular-nums}
+#mtp .w{font-size:13px;color:var(--sub);margin:0}
 .bk h3{margin:4px 0 0;font-size:16px}
 .bk .srow{gap:10px;padding:8px 12px}
 .bk .srow .t{flex:1;font-size:15px}
@@ -167,6 +175,10 @@ aside h2{margin:0;font-size:17px}
     <button data-v="follow" aria-pressed="true">弾いた所で</button>
     <button data-v="tempo" aria-pressed="false">テンポで</button>
   </div>
+  <div class="seg" id="mtseg" role="group" aria-label="メトロノーム">
+    <button id="mtb" aria-pressed="false">メトロノーム</button>
+    <button id="mts" aria-expanded="false" aria-controls="mtp" aria-label="メトロノームの速さと設定">♩=－</button>
+  </div>
   <span id="midi"><i></i><span id="midit">MIDIを確認中</span></span>
   <button id="nextb" hidden>次の練習</button>
   <button id="go">● 練習開始</button>
@@ -203,6 +215,15 @@ aside h2{margin:0;font-size:17px}
   <button id="testb" hidden>テスト</button>
   <button id="kbb" aria-pressed="false" style="margin-left:auto">画面の鍵盤</button>
 </footer>
+<div id="mtp" role="dialog" aria-label="メトロノームの設定" hidden>
+  <div class="l"><button data-d="-5">−5</button><button data-d="-1">−1</button><b id="mtnow" aria-live="polite"></b><button data-d="1">＋1</button><button data-d="5">＋5</button></div>
+  <p class="w" id="mtinfo"></p>
+  <div class="l"><button id="mttap">拍に合わせてたたく</button><button id="mtorg">楽譜の速さに戻す</button></div>
+  <label class="l"><b>拍子</b><select id="mtsig" aria-label="拍子"></select></label>
+  <div class="l"><b id="mtsubl">細かい刻みも鳴らす</b><button class="tg" id="mtsub" style="flex:none;padding:0" aria-labelledby="mtsubl"></button></div>
+  <label class="l"><b>音量</b><input type="range" id="mtvol" min="0" max="100" aria-label="メトロノームの音量"></label>
+  <button id="mtclose">閉じる</button>
+</div>
 
 <div class="ov" id="addov" hidden>
   <div class="sheet" role="dialog" aria-label="曲を追加">
@@ -235,7 +256,7 @@ aside h2{margin:0;font-size:17px}
   <div class="sheet" role="dialog" aria-label="テスト">
     <h2>テスト</h2>
     <p id="testinfo" style="margin:0"></p>
-    <p style="margin:0;color:var(--sub);font-size:14px">決めたテンポで、両手で最初から最後まで通します（くり返し記号どおり）。最初の音を弾くと始まります。止まらずに最後まで通せて、ミス（抜けた音・違う音・タイミングが大きくずれた音）が全体の2%以内なら合格として記録します。合格しなくても、次の曲には進めます。</p>
+    <p style="margin:0;color:var(--sub);font-size:14px">決めたテンポで、両手で最初から最後まで通します（くり返し記号どおり）。最初の音を弾くと始まります。止まらずに最後まで通せて、ミス（抜けた音・違う音・タイミングが大きくずれた音）が全体の2%以内で、リズム（付点などの長短）が楽譜どおりなら合格として記録します。合格しなくても、次の曲には進めます。</p>
     <label class="srow"><b style="flex:1">テンポ（♩＝）</b><select id="testbpm" aria-label="テストのテンポ"></select></label>
     <button class="pri" id="teststart">テストを始める</button>
     <button id="testclose">やめる</button>
@@ -335,7 +356,10 @@ const putSong=d=>{if(!db)return Promise.reject(new Error("保存場所が開け�
 const MEM={};
 let CAT={},PASS="";try{PASS=localStorage.getItem("pp-pass")||""}catch(e){}
 const getTxt=async u=>{const r=await fetch(u+"?t="+Date.now());if(!r.ok)throw new Error("HTTP "+r.status+" "+r.url);return r.text()};
-async function loadCatalog(){try{const c=JSON.parse(await getTxt("songs/catalog.json"));CAT={};for(const x of c.songs)CAT[x.id]=x}catch(e){}}
+/* 楽譜に書かれた拍子：曲id → "4/4"、途中で変わる曲は [[小節(0から),"3/4"],…] */
+let METERS={};
+async function loadCatalog(){try{METERS=JSON.parse(await getTxt("songs/meters.json"))}catch(e){}
+  try{const c=JSON.parse(await getTxt("songs/catalog.json"));CAT={};for(const x of c.songs)CAT[x.id]=x}catch(e){}}
 async function fetchSong(id,pass){const c=CAT[id];const e1=JSON.parse(await getTxt("songs/"+c.file));const j=await decrypt(pass,e1);
   for(const s of j.songs){s._v=(CAT[s.id]||{}).v||"";MEM[s.id]=s;try{await putSong(s)}catch(e){}}return MEM[id]}
 /* 端末に保存した曲は、サイト側の曲データが新しくなっていたら（版 v が違えば）読み込み直す */
@@ -532,7 +556,7 @@ function showIdle(){if(!S)return;curRow=-1;setPos(-1,0,seq[0]??from-1)}
 /* ---------- 練習で弾く音（グループ＝同時に弾く音） ---------- */
 let seq=[],G=[],segT=[],total=0,plen=4;
 let TOV=null; /* テスト中のテンポ（♩＝） */
-const spbAt=m=>{let b=S.tempo[0][1];for(const [i,v] of S.tempo){if(i<=m)b=v;else break}return 60/b*(TOV?S.tempo[0][1]/TOV:1)};
+const spbAt=m=>{let b=S.tempo[0][1];for(const [i,v] of S.tempo){if(i<=m)b=v;else break}const o=TOV||(mode==="tempo"&&!demoB&&mtBase());return 60/b*(o?S.tempo[0][1]/o:1)};
 function build(){
   if(!S)return;const whole=from===1&&to===N;
   seq=[];if(whole&&S.order)seq=S.order.slice();else for(let m=from-1;m<=to-1;m++)seq.push(m);
@@ -548,7 +572,7 @@ function build(){
       G.push({si,m,beat,bt:bt+beat,t:t+beat*spb,x:anchorsX(m,beat),hx,notes})});
     t+=S.M[m][4]*spb;bt+=S.M[m][4]});
   segT.push(t);total=t;featG();
-  plen=seq.length<=4?seq.length:4;
+  plen=seq.length<=4?seq.length:4;mtUI();
 }
 /* 音の長さ（拍）：タイでつながる先の音も足す（小節をまたぐ時は、区間の次の小節が楽譜の次の小節の時だけ） */
 function tiedLen(si,m,n){let d=n[1],end=n[0]+n[1],mm=m,k=si;
@@ -733,7 +757,7 @@ function resetPass(startIdx){
   for(let i=0;i<startIdx;i++)G[i].skip=true;for(let i=startIdx;i<G.length;i++)G[i].skip=false;
   curPh=phraseOf(G[startIdx].si);clearPh(curPh);
   if(mode==="tempo"){waiting=true;cancelAnimationFrame(raf);setPos(-1,0,G[startIdx].m);
-    say(`${CFG.rep?pass+"回目：":""}最初の音（${G[startIdx].m+1}小節）を弾くと、楽譜のテンポで進み始めます。`)}
+    say(`${CFG.rep?pass+"回目：":""}最初の音（${G[startIdx].m+1}小節）を弾くと、♩=${mtBpm()}${mtBase()||TOV?"":"（楽譜の速さ）"}で進み始めます。`)}
   else{setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m),G[gi].hx);say(`${CFG.rep?pass+"回目：":""}${G[gi].m+1}小節から弾いてください。弾いた所に合わせて進みます。`)}
 }
 function nextMeasure(m){const i=seq.indexOf(m);return i>=0&&i+1<seq.length?seq[i+1]:-1}
@@ -805,26 +829,48 @@ function showHot(L,RL){clearHot();
     svg("rect",{x:xx-20,y,width:40,height:Math.max(0,h),rx:10},r);
     svg("text",{x:xx,y:M[2]-8,"text-anchor":"middle"},r).textContent=NUMS[i]})}
 function countErr(g,hand){if(mode!=="follow"||CFG.judge==="loose")return;const k=g.m*100+g.beat;const e=errStat[k]=errStat[k]||{g,n:0,passes:new Set(),hands:new Set()};e.n++;e.passes.add(pass);if(hand)e.hands.add(hand)}
-/* 厳しめ：リズム。楽譜のテンポではなく、続く3つの音の入りの間隔の比（前の間隔：後の間隔）を楽譜と比べる。
-   音を探して止まった所・間違えて弾き直した所は数えない。3回のうち2回以上くずれた所をまとめに出す */
+/* リズム：楽譜のテンポではなく、続く3つの音の入りの間隔の比（前の間隔：後の間隔）を楽譜と比べる。
+   時刻のずれだけを見ると、細かい音では付点を均等に弾いても差が小さく（♩=60 の16分音符で約0.13秒）見落とすため、比で見る。
+   右手・左手・両手合わせた流れの3通りを見る。音を探して止まった所・間違えて弾き直した所は数えない。
+   返り値：n=比べた所の数、bad=くずれた所（B=3つの真ん中の音） */
+const RH_ALL=.3; /* くずれた所がこの割合以上なら「全体にリズムが違う」 */
+function rhythmScan(P){const ev=new Map();
+  const on=(g,h)=>{let t=null;for(const n of g.notes)if(n.st===1&&n.on!=null&&(!h||n.hand===h)&&(t==null||n.on<t))t=n.on;return t};
+  for(const h of ["R","L",""]){
+    const Q=[];for(const g of P){if(g.skip)continue;const o=on(g,h);if(o!=null)Q.push({g,o})}
+    if(Q.length<3)continue;
+    /* いまの速さ：2つ先の音までの間隔で出す（長短が入れ替わっても速さは変わらない） */
+    const rat=[];for(let i=2;i<Q.length;i++){const e=Q[i].g.t-Q[i-2].g.t,a=Q[i].o-Q[i-2].o;if(e>0&&a>0)rat.push(a/e)}
+    if(!rat.length)continue;rat.sort((a,b)=>a-b);const k0=rat[rat.length>>1];
+    for(let i=1;i+1<Q.length;i++){const A=Q[i-1],B=Q[i],C=Q[i+1];if(B.g.bad||C.g.bad)continue;
+      const e1=B.g.t-A.g.t,e2=C.g.t-B.g.t,a1=B.o-A.o,a2=C.o-B.o;if(!(e1>0&&e2>0&&a1>0&&a2>0))continue;
+      if(Math.max(a1,a2)>Math.max(1.0,2.5*Math.max(e1,e2)*k0))continue; /* 止まった所 */
+      const f=e1/(e1+e2),fa=a1/(a1+a2),d=fa-f;
+      /* 間隔が短い（速い）所は、正しく弾いていても指の細かい揺れ（0.02秒くらい）で比が動くので少しゆるく見る。
+         両手合わせた流れも、右手と左手のわずかなずれが混ざるのでゆるく見る */
+      const broken=Math.abs(d)>=(h?Math.max(.15,Math.min(.2,.045/(a1+a2))):Math.max(.2,.06/(a1+a2)));
+      const kind=Math.abs(f-.5)<.08?"uneven":(f-.5)*(fa-.5)<0&&Math.abs(fa-.5)>=.08?"rev":Math.abs(fa-.5)<Math.abs(f-.5)?"even":"over";
+      const x=ev.get(B.g);if(!x)ev.set(B.g,{g:B.g,broken,kind,dev:d*(C.g.bt-A.g.bt)});
+      else if(broken&&!x.broken){x.broken=true;x.kind=kind;x.dev=d*(C.g.bt-A.g.bt)}}}
+  const all=[...ev.values()],bad=all.filter(x=>x.broken),kinds={};for(const x of bad)kinds[x.kind]=(kinds[x.kind]||0)+1;
+  return {n:all.length,bad,kinds,all:all.length>=6&&bad.length>=RH_ALL*all.length}}
+function rhAllText(r){const k=Object.entries(r.kinds).sort((a,b)=>b[1]-a[1])[0][0];
+  return k==="even"?"長い音と短い音の差が足りず、均等に近い弾き方になっています":k==="uneven"?"同じ長さで弾く所が、長短のついた弾き方になっています":
+    k==="rev"?"長い音と短い音が、楽譜と逆になっています":"長い音と短い音の差が、楽譜より大きくなっています"}
+function logRh(r){const seen=new Set();for(const x of r.bad)if(!seen.has(x.g.m)){seen.add(x.g.m);logIss(x.g.m,"r")}}
+/* 3回のうち2回以上くずれた所をまとめに出す。全体にくずれている時は、まとめを待たずにその回の終わりに知らせる */
 let rhStat={};
 const RH_NUMS="ⒶⒷⒸ";
 function rhythmPass(){if(mode!=="follow"||CFG.judge==="loose"||testing)return;
-  const P=G.filter(g=>!g.skip&&g.first!=null);if(P.length<3)return;
-  const rat=[];for(let i=1;i<P.length;i++){const e=P[i].t-P[i-1].t,a=P[i].first-P[i-1].first;if(e>0&&a>0&&!P[i].bad)rat.push(a/e)}
-  if(!rat.length)return;rat.sort((a,b)=>a-b);const k0=rat[rat.length>>1];
-  const seen=new Set();
-  for(let i=1;i+1<P.length;i++){const A=P[i-1],B=P[i],C=P[i+1];if(B.bad||C.bad)continue;
-    const e1=B.t-A.t,e2=C.t-B.t,a1=B.first-A.first,a2=C.first-B.first;if(!(e1>0&&e2>0&&a1>0&&a2>0))continue;
-    if(a1>Math.max(1.0,2.5*e1*k0)||a2>Math.max(1.0,2.5*e2*k0))continue; /* 止まった所 */
-    const f=e1/(e1+e2),fa=a1/(a1+a2),span=C.bt-B.bt+(B.bt-A.bt),dev=(fa-f)*span;
-    if(Math.abs(fa-f)<.15||Math.abs(dev)<.1)continue;
-    const kind=Math.abs(f-.5)<.08?"uneven":Math.abs(fa-.5)<Math.abs(f-.5)?"even":"over";
-    const key=B.m*100+B.beat;const x=rhStat[key]=rhStat[key]||{g:B,n:0,passes:new Set(),dev:0,kinds:{}};
-    x.n++;x.passes.add(pass);x.dev+=dev;x.kinds[kind]=(x.kinds[kind]||0)+1;
-    if(!seen.has(B.m)){seen.add(B.m);logIss(B.m,"r")}}}
+  const r=rhythmScan(G);logRh(r);
+  for(const v of r.bad){const B=v.g,key=B.m*100+B.beat;const x=rhStat[key]=rhStat[key]||{g:B,n:0,passes:new Set(),dev:0,kinds:{}};
+    x.n++;x.passes.add(pass);x.dev+=v.dev;x.kinds[v.kind]=(x.kinds[v.kind]||0)+1}
+  if(r.all){const c=document.createElement("div");c.className="card new hot";
+    c.innerHTML=`<div class="when">リズム${CFG.rep?` ・ ${pass}回目`:""}</div><p><b class="r">全体にリズムが楽譜と違います</b>：${rhAllText(r)}（${r.n}か所中${r.bad.length}か所）</p>`;
+    const cards=$("cards");cards.querySelectorAll(".card.new").forEach(x=>x.classList.remove("new"));cards.prepend(c);$("fbempty").hidden=true}}
 function rhText(x){const k=Object.entries(x.kinds).sort((a,b)=>b[1]-a[1])[0][0],late=x.dev>0;
   return k==="even"?`長い音と短い音の差が小さくなり、均等に近くなっています（${late?"遅れて":"早く"}入りがち）`:
+    k==="rev"?`長い音と短い音が楽譜と逆になっています`:
     k==="uneven"?`同じ長さのはずの音の間隔がそろっていません（${late?"遅れて":"早く"}入りがち）`:
     `長短の差が楽譜より大きくなっています（${late?"遅れて":"早く"}入りがち）`}
 function emitHot(){const L=Object.values(errStat).filter(x=>x.n>=2).sort((a,b)=>b.passes.size-a.passes.size||b.n-a.n).slice(0,3);
@@ -844,12 +890,12 @@ function finishPass(){emit(curPh);rhythmPass();logPass(true);
 /* 曲のテンポで進むモード */
 const win=()=>Math.max(.12,Math.min(.3,spbAt(seq[0])*.4));
 function tempoNote(p,t){
-  if(waiting){const g=G[syncIdx];if(g.notes.some(n=>n.p===p)){t0=t-g.t;waiting=false;raf=requestAnimationFrame(tick)}else return}
+  if(waiting){const g=G[syncIdx];if(g.notes.some(n=>n.p===p)){t0=t-g.t-mtSnap(g,t);waiting=false;mtSync();raf=requestAnimationFrame(tick)}else return}
   const st=t-t0,w=win();
   let best=null,bd=1e9;
   for(let i=Math.max(0,gi-2);i<G.length&&G[i].t<=st+w;i++){if(G[i].skip)continue;const d=Math.abs(G[i].t-st);if(d>w)continue;
     const n=G[i].notes.find(n=>n.p===p&&n.st===0);if(n&&d<bd){best=[i,n];bd=d}}
-  if(best){best[1].st=1;R(phraseOf(G[best[0]].si)).tim.push(st-G[best[0]].t);return}
+  if(best){best[1].st=1;best[1].on=t;R(phraseOf(G[best[0]].si)).tim.push(st-G[best[0]].t);return}
   /* 合う音が無い：近くのグループで間違えた音 */
   let gg=null,gd=1e9;for(let i=Math.max(0,gi-2);i<G.length&&i<gi+4;i++){const d=Math.abs(G[i].t-st);if(d<gd){gd=d;gg=G[i]}}
   if(gg&&gd<spbAt(gg.m)&&!gg.notes.some(n=>n.p===p))wrongNote(gg,p)}
@@ -893,7 +939,8 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
   if(!strict&&follow){
     const P=G.filter(g=>phraseOf(g.si)===ph&&g.first!=null&&!g.skip);
     const med=a=>{const b=a.slice().sort((p,q)=>p-q),n=b.length;return n?(n%2?b[n>>1]:(b[n/2-1]+b[n/2])/2):NaN};
-    const rat=[];for(let i=1;i<P.length;i++){const x=P[i].t-P[i-1].t;if(x>0)rat.push((P[i].first-P[i-1].first)/x)}
+    /* いまの速さは2つ先の音までの間隔で出す（付点を均等に弾いた時などに、速さを取り違えないように） */
+    const rat=[];for(let i=2;i<P.length;i++){const x=P[i].t-P[i-2].t;if(x>0)rat.push((P[i].first-P[i-2].first)/x)}
     if(P.length>=5&&rat.length){const k0=med(rat);
       /* 止まり：いまのテンポで3倍以上（1秒以上）空いた所。そこで区切って拍を見る */
       const segs=[[P[0]]];
@@ -913,9 +960,13 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
       const LN=noteLengths(P,k0);
       for(const v of LN.slice(0,3)){L.push(`<b>長さ</b> <b class="r">${HN[v.n.hand]}</b> ${where(v.g)}の ${nm(v.n.p,v.g.m)}：${v.short?`短く切れています（約${fmtBeat(v.x)}拍短い）`:`長く残っています（約${fmtBeat(v.x)}拍長い）`}`);logIss(v.g.m,v.short?"s":"l")}
       const bpm=Math.round(60/(spbAt(P[0].m)*k0));
-      L.push(dev.length||LN.length?`いまのテンポ ♩≈${bpm} を基準にしています`:`<b>拍・長さ</b> いまのテンポ（♩≈${bpm}）で、拍も音の長さもそろっていました`)}}
+      L.push(dev.length||LN.length||rhythmScan(P).all?`いまのテンポ ♩≈${bpm} を基準にしています`:`<b>拍・長さ</b> いまのテンポ（♩≈${bpm}）で、拍も音の長さもそろっていました`)}}
   if(mode==="tempo"&&r.tim.length>=4){const avg=r.tim.reduce((a,b)=>a+b,0)/r.tim.length;
     if(avg<-.05)L.push(`<b>テンポ</b> 全体に少し早め（平均${Math.round(-avg*1000)}ミリ秒）`);else if(avg>.05)L.push(`<b>テンポ</b> 全体に少し遅れ気味（平均${Math.round(avg*1000)}ミリ秒）`)}
+  /* テンポで・ゆるめ：リズム（厳しめは通した後にまとめて出す）。ゆるめの1か所ずつのずれは上の「拍」で出す */
+  if(!strict){const r2=rhythmScan(G.filter(g=>phraseOf(g.si)===ph));
+    if(r2.all){L.unshift(`<b class="r">リズム</b> 全体に楽譜と違います。${rhAllText(r2)}`);logRh(r2)}
+    else if(!follow&&r2.bad.length){for(const v of r2.bad.slice().sort((a,b)=>Math.abs(b.dev)-Math.abs(a.dev)).slice(0,2))L.push(`<b>リズム</b> ${where(v.g)}：${rhText({kinds:{[v.kind]:1},dev:v.dev})}`);logRh(r2)}}
   const shown=L.slice(0,5);if(L.length>5)shown.push(`ほか${L.length-5}件`);
   if(!L.length)shown.push("ミスなし。よく弾けていました");
   const c=document.createElement("div");c.className="card new";
@@ -981,14 +1032,15 @@ function initMIDI(){
 const SAMP=[];for(let o=1;o<=7;o++)for(const [n,pc] of [["C",0],["Ds",3],["Fs",6],["A",9]])SAMP.push([n+o,12*(o+1)+pc]);
 const AC=window.AudioContext||window.webkitAudioContext;let ctx=null;const buf={};let raw=null;
 const rawP=Promise.all(SAMP.map(async([n,mm])=>{const r=await fetch("samples/"+n+".mp3");if(!r.ok)throw 0;return [mm,await r.arrayBuffer()]})).then(a=>{raw=a}).catch(()=>{});
-let master=null;
-async function ensureAudio(){if(!ctx){try{ctx=new AC({latencyHint:"playback"})}catch(e){ctx=new AC()}
+let master=null,limN=null,smpP=null;
+function openCtx(){if(ctx)return;try{ctx=new AC({latencyHint:"playback"})}catch(e){ctx=new AC()}
     /* 音が重なっても割れないように、全体の音量を下げてコンプレッサーを通す */
     const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.knee.value=10;comp.ratio.value=6;comp.attack.value=.003;comp.release.value=.2;
     /* 最後にリミッターを通して、どれだけ音が重なっても0dBを超えない（超えるとバリバリというノイズになる） */
-    const lim=ctx.createDynamicsCompressor();lim.threshold.value=-3;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.001;lim.release.value=.1;
-    master=ctx.createGain();master.gain.value=.35;master.connect(comp).connect(lim).connect(ctx.destination);await rawP;if(raw)await Promise.all(raw.map(([mm,ab])=>new Promise(res=>ctx.decodeAudioData(ab.slice(0),b=>{buf[mm]=b;res()},()=>res()))))}
-  if(ctx.state!=="running")await ctx.resume()}
+    const lim=ctx.createDynamicsCompressor();lim.threshold.value=-3;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.001;lim.release.value=.1;limN=lim;
+    master=ctx.createGain();master.gain.value=.35;master.connect(comp).connect(lim).connect(ctx.destination);
+    smpP=rawP.then(()=>raw&&Promise.all(raw.map(([mm,ab])=>new Promise(res=>ctx.decodeAudioData(ab.slice(0),b=>{buf[mm]=b;res()},()=>res())))))}
+async function ensureAudio(){openCtx();const r=ctx.state!=="running"?ctx.resume():null;await smpP;await r}
 const live=[];
 function voice(p,t,dur,vel){let k=null,bd=99;for(const q in buf){const d=Math.abs(p-q);if(d<bd){bd=d;k=+q}}if(k==null)return;
   const s=ctx.createBufferSource();s.buffer=buf[k];s.playbackRate.value=Math.pow(2,(p-k)/12);
@@ -1000,10 +1052,10 @@ function voice(p,t,dur,vel){let k=null,bd=99;for(const q in buf){const d=Math.ab
   const o={s,g,p,st:t,end:t+dur+1.2};live.push(o);s.onended=()=>{const i=live.indexOf(o);if(i>=0)live.splice(i,1)}}
 
 /* ---------- お手本 ---------- */
-let demoOn=false,dq=[],dqi=0,dt0=0,dtimer=0,draf=0;
+let demoOn=false,demoB=false,dq=[],dqi=0,dt0=0,dtimer=0,draf=0;
 async function startDemo(){if(!S)return;stopPractice();
   try{await ensureAudio()}catch(e){say("音を出せませんでした。もう一度押してください。");return}
-  build();const hv=CFG.hand==="B"?-1:CFG.hand==="L"?1:0;dq=[];
+  demoB=true;build();const hv=CFG.hand==="B"?-1:CFG.hand==="L"?1:0;dq=[];
   seq.forEach((m,i)=>{const spb=spbAt(m);for(const n of S.N[m]){if(hv>=0&&n[3]!==hv)continue;if(n[4]&&i>0&&seq[i-1]===m-1)continue;
     const tt=segT[i]+n[0]*spb;if(tt>=total)continue;if(dq.some(q=>q.p===n[2]&&Math.abs(q.t-tt)<1e-6))continue;dq.push({t:tt,dur:Math.min(n[1]*spb,total-tt),p:n[2],v:n[5]!=null?n[5]:.65})}});
   dq.sort((a,b)=>a.t-b.t);dqi=0;dt0=ctx.currentTime+.15;demoOn=true;$("demo").textContent="■ 止める";
@@ -1013,15 +1065,114 @@ function pump(){const ah=ctx.currentTime+.25;while(dqi<dq.length&&dt0+dq[dqi].t<
 function dtick(){if(!demoOn)return;const st=ctx.currentTime-dt0;if(st>total+.3){stopDemo();say("お手本の再生が終わりました。");return}
   let si=0;while(si<seq.length-1&&st>=segT[si+1])si++;const m=seq[si];
   setPos(m,anchorsX(m,Math.max(0,(st-segT[si])/spbAt(m))),seq[si+1]??-1);draf=requestAnimationFrame(dtick)}
-function stopDemo(){if(!demoOn)return;demoOn=false;clearInterval(dtimer);cancelAnimationFrame(draf);$("demo").textContent="▶ お手本";
+function stopDemo(){if(!demoOn)return;demoOn=demoB=false;clearInterval(dtimer);cancelAnimationFrame(draf);$("demo").textContent="▶ お手本";
   const t=ctx.currentTime;for(const v of live){try{v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,.05);v.s.stop(t+.3)}catch(e){}}showIdle()}
 $("demo").onclick=()=>demoOn?stopDemo():startDemo();
 function stopAll(){stopPractice();stopDemo()}
 
+/* ---------- メトロノーム ---------- */
+/* 速さは「曲の最初のテンポが♩＝いくつか」で曲ごとに覚える（CFG.mt[id].b）。途中でテンポが変わる曲は同じ割合で変わり、画面には選んだ区間の始めの速さを出す。
+   「テンポで」の練習とテストの間は楽譜の拍に合わせて鳴らし、それ以外の時は一定の速さで鳴らし続ける。お手本の間は鳴らさない */
+const SIGL=["2/4","3/4","4/4","5/4","6/4","2/2","3/2","2/8","3/8","6/8","9/8","12/8"];
+/* 拍子 → [1小節の拍の数, 1拍の長さ（♩＝1）]。6/8・9/8・12/8 は付点4分音符を1拍とする */
+const sigOf=s=>{const [a,b]=s.split("/").map(Number);return b===8&&a%3===0&&a>3&&a<=12?[a/3,1.5]:[a,4/b]};
+const MT={on:false,t:0,k:0,q:null,qi:0,sch:[],off:null,timer:0,g:null,b:null,quiet:false,deb:0,taps:[],guess:{}};
+const mtCfg=()=>(CFG.mt&&S&&CFG.mt[S.id])||{};
+const mtSet=o=>{CFG.mt=CFG.mt||{};const c=Object.assign({},mtCfg(),o);for(const k in c)if(c[k]==null)delete c[k];CFG.mt[S.id]=c;if(!Object.keys(c).length)delete CFG.mt[S.id];saveCfg()};
+const mtBase=()=>mtCfg().b||null;
+/* 選んだ区間の始めの楽譜の速さと、最初のテンポとの比 */
+const mtScore=()=>{const m=seq[0]??0;let b=S.tempo[0][1];for(const [i,v] of S.tempo)if(i<=m)b=v;return b};
+const mtRaw=()=>(TOV||mtBase()||S.tempo[0][1])*mtScore()/S.tempo[0][1];
+const mtBpm=()=>Math.round(mtRaw());
+/* 拍子の一覧に無い曲（追加したばかりの曲など）だけ：1小節の長さから推定する。
+   3拍ぶんの小節は、2・3拍目の頭と小節の真ん中のどちらで音が始まる（長い音ほど重く数える）ことが多いかで3/4と6/8を見分ける */
+function mtGuess(){if(MT.guess[S.id])return MT.guess[S.id];const c={};for(const M of S.M)c[M[4]]=(c[M[4]]||0)+1;const L=+Object.keys(c).sort((a,b)=>c[b]-c[a])[0];
+  let r={1:"2/8",1.5:"3/8",2:"2/4",4.5:"9/8",5:"5/4",6:"12/8"}[L]||"4/4";
+  if(L===3){let a=0,b=0,tri=false;S.N.forEach((ns,m)=>{if(S.M[m][4]!==3)return;const w=x=>ns.reduce((q,n)=>!n[4]&&Math.abs(n[0]-x)<.01?Math.max(q,n[1]):q,0);
+      a+=(w(1)+w(2))/2;b+=w(1.5);if(ns.some(n=>Math.abs(n[0]%1-1/3)<.02))tri=true});
+    r=!tri&&b>1.2*a?"6/8":"3/4"}
+  return MT.guess[S.id]=r}
+/* 楽譜の、小節mの拍子 */
+function mtScoreSig(m){const e=METERS[S.id];if(!e)return mtGuess();if(typeof e==="string")return e;let r=e[0][1];for(const [i,v] of e)if(i<=m)r=v;return r}
+/* 小節mの刻み：n=1小節の拍の数 u=1拍の長さ sub=1拍をいくつに刻むか st=刻みの長さ bar=1小節の刻みの数。手で選んだ拍子があればそれを使う */
+function mtGrid(m){const [n,u]=sigOf(mtCfg().s||mtScoreSig(m??seq[0]??0)),sub=CFG.mtSub?(u===1.5?3:2):1;return {n,u,sub,st:u/sub,bar:n*sub}}
+/* 短い小節の頭が拍子の中のどこか（弱起の小節は小節の終わりに寄せる。くり返しで2つに分かれた小節の後ろ半分は続きから数える） */
+function mtLead(m){const G=mtGrid(m),L=G.n*G.u,l=S.M[m][4];if(l>=L-1e-6)return 0;if(m===0)return L-l;const p=S.M[m-1][4];return Math.abs(p+l-L)<1e-6?p:0}
+/* 時計（now）から音源の時計へ。currentTime は飛び飛びに進むので、差の一番小さい所を使って揺れをなくす */
+function mtClock(){const d=now()-ctx.currentTime;MT.off=MT.off==null||d-MT.off>.15?d:Math.min(d,MT.off+5e-5);return MT.off}
+const mtLat=()=>{const l=ctx.outputLatency||ctx.baseLatency||0;return l<.5?l:0};
+function mtClick(t,k,G){const lv=k%G.bar===0?0:k%G.sub===0?1:2;
+  if(!MT.b)MT.b=[[1760,1],[1175,.75],[880,.35]].map(([f,v])=>{const r=ctx.sampleRate,b=ctx.createBuffer(1,Math.round(r*.06),r),d=b.getChannelData(0);
+    for(let i=0;i<d.length;i++){const x=i/r;d[i]=v*Math.min(1,x/.001)*Math.exp(-x/.012)*(Math.sin(2*Math.PI*f*x)+.35*Math.sin(2*Math.PI*f*2.4*x))/1.2}return b});
+  const at=t-MT.off-mtLat(),o=ctx.createBufferSource();o.buffer=MT.b[lv];o.connect(MT.g);o.start(Math.max(ctx.currentTime,at));
+  MT.sch.push({t,k,at,o,main:k%G.sub===0});while(MT.sch.length>40)MT.sch.shift()}
+/* まだ鳴っていない予約を取り消す */
+function mtDrop(){const c=ctx.currentTime;let f=null;while(MT.sch.length&&MT.sch[MT.sch.length-1].at>c+.003){f=MT.sch.pop();try{f.o.stop()}catch(e){}f.o.disconnect()}return f}
+/* 一定の速さで鳴らす時の、1刻みの秒数 */
+const mtStep=()=>60/mtRaw()*mtGrid().st;
+/* 速さや拍子が変わった時：最後に鳴った音から新しい間隔で続ける。head=小節の頭から数え直す */
+function mtRetime(head){if(!MT.on||MT.q)return;const f=mtDrop(),l=MT.sch[MT.sch.length-1];if(f)MT.k=f.k;
+  if(l)MT.t=Math.max(now()+.02,l.t+mtStep());if(head)MT.k=0}
+const mtSynced=()=>practicing&&mode==="tempo"&&!waiting;
+/* 「テンポで」の最初の音：鳴っている拍とのずれが小さければ、鳴っている拍の方に楽譜を合わせる（ずれの秒数を返す） */
+function mtSnap(g,t){if(!MT.on||MT.q||MT.quiet)return 0;let l=null;for(const x of MT.sch)if(x.main)l=x;if(!l)return 0;
+  const {u}=mtGrid(g.m),spb=spbAt(g.m),P=u*spb;let d=(t-((g.beat+mtLead(g.m))%u)*spb-l.t)%P;if(d>P/2)d-=P;if(d<-P/2)d+=P;
+  return Math.abs(d)<=Math.min(P*.25,win()*.8)?d:0}
+/* 楽譜の拍に合わせた刻みの一覧を作り、いまの所から鳴らす */
+function mtSync(){if(!MT.on||MT.quiet)return;mtDrop();MT.q=[];let k=0,G=null;
+  seq.forEach((m,si)=>{G=mtGrid(m);const ld=mtLead(m),len=S.M[m][4],spb=spbAt(m);k=Math.ceil(ld/G.st-1e-6);
+    for(;k*G.st-ld<len-1e-6;k++)MT.q.push({t:t0+segT[si]+(k*G.st-ld)*spb,k:k>=G.bar&&!mtCfg().s?k%G.bar||G.sub:k,G})}); /* 拍子より長い小節（余った拍）には頭の音を付けない */
+  MT.end={t:t0+total,k:k%G.bar};
+  const l=MT.sch[MT.sch.length-1],gap=.4*mtGrid().st*spbAt(seq[0]),n0=now();MT.qi=MT.q.findIndex(x=>x.t>=n0-.03&&!(l&&x.t-l.t<gap));if(MT.qi<0)MT.qi=MT.q.length;mtPump()}
+function mtPump(){if(!MT.on||!ctx||!S||!seq.length)return;
+  if(demoOn){if(!MT.quiet){mtDrop();MT.quiet=true;MT.q=null}return}
+  if(ctx.state!=="running"){MT.off=null;return}
+  mtClock();const n=now(),ah=n+.2+mtLat(),G=mtGrid();
+  if(MT.quiet){MT.quiet=false;MT.sch=[];MT.t=n+.15;MT.k=0}
+  if(MT.q&&!mtSynced()){const f=mtDrop(),x=f||MT.q[MT.qi]||MT.end;MT.q=null;MT.t=x.t;MT.k=x.k}
+  if(MT.q){while(MT.qi<MT.q.length&&MT.q[MT.qi].t<=ah){const x=MT.q[MT.qi++];if(x.t>n-.05)mtClick(x.t,x.k,x.G)}
+    if(MT.qi<MT.q.length)return;if(MT.end.t>ah)return;MT.t=MT.end.t;MT.k=MT.end.k;MT.q=null}
+  const st=mtStep();while(MT.t<n-.05){MT.t+=st;MT.k++}
+  while(MT.t<=ah){mtClick(MT.t,MT.k,G);MT.t+=st;MT.k++}}
+function mtStart(){if(!S){say("先に曲を読み込んでください。");return}
+  try{openCtx();if(ctx.state!=="running")ctx.resume().catch(()=>{})}catch(e){say("音を出せませんでした。もう一度押してください。");return}
+  if(!MT.g){MT.g=ctx.createGain();MT.g.connect(limN)}MT.g.gain.value=mtVol();
+  MT.on=true;MT.q=null;MT.sch=[];MT.off=null;MT.quiet=true;clearInterval(MT.timer);MT.timer=setInterval(mtPump,25);
+  if(mtSynced()){MT.quiet=false;mtClock();mtSync()}else mtPump();mtUI()}
+function mtStop(){if(!MT.on)return;MT.on=false;clearInterval(MT.timer);mtDrop();MT.q=null;mtUI()}
+const mtVol=()=>{const v=CFG.mtVol??70;return v/100*(v/100)*1.6};
+document.addEventListener("visibilitychange",()=>{if(document.hidden)mtStop()});
+/* 速さを変える。「テンポで」の練習中は、楽譜の進み方も変わるので区間の頭からやり直す */
+function mtTempo(v){if(!S)return;if(testing){say("テスト中は速さを変えられません。");return}
+  const s=mtScore(),b=S.tempo[0][1];mtSet({b:v==null?null:Math.max(30,Math.min(240,Math.round(v)))*b/s});mtRetime();mtUI();
+  if(mode==="tempo"&&practicing){clearTimeout(MT.deb);if(waiting){const i=gi;build();resetPass(i)}
+    else MT.deb=setTimeout(()=>{if(!practicing||mode!=="tempo"||testing)return;if(!waiting)logPass(false);build();clearMarks();resetPass(0);say(`速さを ♩=${mtBpm()} に変えました。区間の頭の音を弾くと始まります。`)},500)}}
+function mtUI(){if(!S||!S.tempo)return;const v=mtBpm(),{u,sub}=mtGrid(),org=Math.round(mtScore());
+  $("mtb").setAttribute("aria-pressed",MT.on);$("mts").textContent=$("mtnow").textContent="♩="+v;
+  $("mtinfo").textContent=`楽譜の速さ ♩=${org}`+(u!==1?`・いまの拍子では1分に${Math.round(mtRaw()/u)}拍`:"")+"。「テンポで」の練習もこの速さで進みます。";
+  $("mtsubl").textContent=u===1.5?"細かい刻みも鳴らす（1拍を3つ）":"細かい刻みも鳴らす（1拍を2つ）";
+  $("mtsub").setAttribute("aria-pressed",!!CFG.mtSub);
+  const s=$("mtsig"),a=mtScoreSig(seq[0]??0),e=METERS[S.id],t=!e?`自動（${a}）`:`楽譜どおり（${a}${Array.isArray(e)?"・途中で変わる":""}）`;
+  if(s.dataset.a!==t){s.dataset.a=t;s.length=0;s.add(new Option(t,""));for(const k of SIGL)s.add(new Option(k,k))}s.value=mtCfg().s||""}
+window.PPmt=()=>MT; /* 動作確認用 */
+$("mtb").onclick=()=>MT.on?mtStop():mtStart();
+const mtPanel=o=>{$("mtp").hidden=!o;$("mts").setAttribute("aria-expanded",o);if(o){const y=document.querySelector(".top").getBoundingClientRect().bottom+8;$("mtp").style.top=y+"px";$("mtp").style.maxHeight=(window.innerHeight-y-8)+"px";$("mtvol").value=CFG.mtVol??70;mtUI()}};
+$("mts").onclick=()=>{if(!S){say("先に曲を読み込んでください。");return}mtPanel($("mtp").hidden)};
+$("mtclose").onclick=()=>mtPanel(false);
+$("mtp").querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>mtTempo(mtBpm()+ +b.dataset.d));
+$("mtorg").onclick=()=>mtTempo(null);
+$("mttap").addEventListener("pointerdown",()=>{const t=now(),T=MT.taps;if(T.length&&t-T[T.length-1]>2.5)T.length=0;T.push(t);if(T.length>6)T.shift();
+  if(T.length<3){if(S)say("同じ速さで、続けてたたいてください。");return}mtTempo(60*mtGrid().u*(T.length-1)/(t-T[0]))});
+/* 拍子・刻みを変えた時。楽譜に合わせて鳴らしている間は一覧を作り直す */
+const mtReform=()=>{if(MT.on&&MT.q)mtSync();else mtRetime(true);mtUI()};
+$("mtsig").onchange=()=>{mtSet({s:$("mtsig").value||null});mtReform()};
+$("mtsub").onclick=()=>{CFG.mtSub=!CFG.mtSub;saveCfg();mtReform()};
+$("mtvol").oninput=()=>{CFG.mtVol=+$("mtvol").value;saveCfg();if(MT.g)MT.g.gain.value=mtVol()};
+
 /* ---------- ボタン類 ---------- */
 function seg(id,key,val,fn){const bs=[...$(id).querySelectorAll("button")];const set=v=>bs.forEach(b=>b.setAttribute("aria-pressed",b.dataset[key]===v));set(val);
   bs.forEach(b=>b.onclick=()=>{set(b.dataset[key]);fn(b.dataset[key])})}
-seg("mode","v",CFG.mode,v=>{stopAll();mode=CFG.mode=v;saveCfg();say(v==="follow"?"弾いた所に合わせて進むモードです。":"楽譜のテンポで進むモードです。最初の音を弾くと動き始めます。")});
+seg("mode","v",CFG.mode,v=>{stopAll();mode=CFG.mode=v;saveCfg();say(v==="follow"?"弾いた所に合わせて進むモードです。":"決めた速さ（「メトロノーム」の横の「♩=」）で進むモードです。最初の音を弾くと動き始めます。")});
 seg("judge","j",CFG.judge,v=>{CFG.judge=v;saveCfg();say(v==="strict"?"厳しめ：今の場所の音を全部弾くまで進みません。":"ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます。")});
 seg("hands","h",CFG.hand,v=>{const d=demoOn;stopAll();CFG.hand=v;saveCfg();build();showIdle();if(d)startDemo()});
 const repUI=()=>{$("rep").setAttribute("aria-pressed",CFG.rep);$("rep").textContent=CFG.rep?"反復 ON":"反復 OFF"};repUI();
@@ -1160,7 +1311,9 @@ $("nextclose").onclick=()=>{$("nextov").hidden=true};
 $("nextov").onclick=e=>{if(e.target===$("nextov"))$("nextov").hidden=true};
 /* テスト：決めたテンポ・両手・最初から最後まで。合格は、レッスンで「マル」をもらう一般的な目安に合わせる：
    ①止まらずに通す（弾くはずの音が1拍以上まるごと抜けた所＝止まった所が無い）
-   ②ミスがほとんど無い（抜けた音＋違う音が全体の2%以内、最低1回までは可） */
+   ②ミスがほとんど無い（抜けた音＋違う音が全体の2%以内、最低1回までは可）
+   ③リズムが楽譜どおり（音の間隔の比がくずれた所が、比べた所の15%以内。1音のずれは前後の3か所に響くので最低3か所までは可） */
+const rhAllow=n=>Math.max(3,Math.floor(n*.15));
 const testAllow=tot=>Math.max(1,Math.round(tot*.02));
 function testStops(){let n=0,run=null;
   for(let i=0;i<=G.length;i++){const g=G[i];if(g&&g.skip)continue;
@@ -1188,18 +1341,19 @@ function endTest(done){const t=testing;if(!t)return;testing=null;TOV=null;mode=t
 function testResult(){const t=testing;let tot=0,hitN=0,wr=0;
   for(const g of G){if(g.skip)continue;for(const n of g.notes){tot++;if(n.st===1)hitN++}}
   for(const r of Object.values(recs))wr+=r.wrong.length;
-  const acc=tot?hitN/tot:0,miss=tot-hitN,err=miss+wr,allow=testAllow(tot),stops=testStops(),ok=tot>0&&stops===0&&err<=allow;
-  const T=LOG.tests[S.id]||(LOG.tests[S.id]={ok:false,hist:[]});T.hist.push({d:today(),bpm:t.bpm,acc:+acc.toFixed(3),w:wr,s:stops,ok});while(T.hist.length>10)T.hist.shift();
+  const acc=tot?hitN/tot:0,miss=tot-hitN,err=miss+wr,allow=testAllow(tot),stops=testStops(),rh=rhythmScan(G),rA=rhAllow(rh.n),rOk=rh.bad.length<=rA,ok=tot>0&&stops===0&&err<=allow&&rOk;
+  const T=LOG.tests[S.id]||(LOG.tests[S.id]={ok:false,hist:[]});T.hist.push({d:today(),bpm:t.bpm,acc:+acc.toFixed(3),w:wr,s:stops,r:rh.bad.length,ok});while(T.hist.length>10)T.hist.shift();
   if(ok&&(!T.ok||t.bpm>=T.bpm)){T.ok=true;T.d=today();T.bpm=t.bpm}saveLog();setTimeout(syncNow,500);
   const c=document.createElement("div");c.className="card new"+(ok?"":" hot");
   c.innerHTML=`<div class="when">テスト ・ ♩=${t.bpm} ・ ${new Date().toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})}</div>`+
     `<p><b class="${ok?"":"r"}">${ok?"合格です！記録しました。":"今回は合格になりませんでした。"}</b></p>`+
     `<p>止まった所 ${stops}か所 ${stops?"✗":"✓"}・ミス ${err}回（抜け ${miss}・違う音 ${wr}）／目安 ${allow}回以内 ${err<=allow?"✓":"✗"}</p>`+
+    (rh.n?`<p>リズムのくずれ ${rh.bad.length}か所（${rh.n}か所中）／目安 ${rA}か所以内 ${rOk?"✓":`✗<br>${rhAllText(rh)}`}</p>`:"")+
     (famBadge(S.id)?`<p>${esc(shortT(CAT[baseOf(S.id)]))}：${famBadge(S.id)}${pieceOk(S.id)?"　→ 3つそろって合格です！":"（3つそろうと合格）"}</p>`:"")+
-    (ok?"":`<p>合格の目安は「止まらずに最後まで通す」「ミスが${allow}回以内（全体の2%）」の2つです。合格しなくても次の曲に進めます。</p>`);
+    (ok?"":`<p>合格の目安は「止まらずに最後まで通す」「ミスが${allow}回以内（全体の2%）」「リズムのくずれが${rA}か所以内（全体の15%）」の3つです。合格しなくても次の曲に進めます。</p>`);
   const cards=$("cards");cards.querySelectorAll(".card.new").forEach(x=>x.classList.remove("new"));cards.prepend(c);$("fbempty").hidden=true;
   endTest(true);refreshList().then(()=>{if(S)$("song").value=baseOf(S.id)});
-  say(ok?`テスト合格：${S.title}（♩=${t.bpm}）を記録しました。`:`テスト終了：${stops?`止まった所 ${stops}か所・`:""}ミス ${err}回（目安 ${allow}回以内）。もう一度挑戦するか、次の曲に進めます。`)}
+  say(ok?`テスト合格：${S.title}（♩=${t.bpm}）を記録しました。`:`テスト終了：${stops?`止まった所 ${stops}か所・`:""}ミス ${err}回（目安 ${allow}回以内）${rOk?"":"・リズムが楽譜と違う所が多い"}。もう一度挑戦するか、次の曲に進めます。`)}
 
 /* 設定 */
 function drawSet(){$("keyops").setAttribute("aria-pressed",CFG.keyOps);
