@@ -347,7 +347,10 @@ const putSong=d=>{if(!db)return Promise.reject(new Error("保存場所が開け�
 const MEM={};
 let CAT={},PASS="";try{PASS=localStorage.getItem("pp-pass")||""}catch(e){}
 const getTxt=async u=>{const r=await fetch(u+"?t="+Date.now());if(!r.ok)throw new Error("HTTP "+r.status+" "+r.url);return r.text()};
-async function loadCatalog(){try{const c=JSON.parse(await getTxt("songs/catalog.json"));CAT={};for(const x of c.songs)CAT[x.id]=x}catch(e){}}
+/* 楽譜に書かれた拍子：曲id → "4/4"、途中で変わる曲は [[小節(0から),"3/4"],…] */
+let METERS={};
+async function loadCatalog(){try{METERS=JSON.parse(await getTxt("songs/meters.json"))}catch(e){}
+  try{const c=JSON.parse(await getTxt("songs/catalog.json"));CAT={};for(const x of c.songs)CAT[x.id]=x}catch(e){}}
 async function fetchSong(id,pass){const c=CAT[id];const e1=JSON.parse(await getTxt("songs/"+c.file));const j=await decrypt(pass,e1);
   for(const s of j.songs){s._v=(CAT[s.id]||{}).v||"";MEM[s.id]=s;try{await putSong(s)}catch(e){}}return MEM[id]}
 /* 端末に保存した曲は、サイト側の曲データが新しくなっていたら（版 v が違えば）読み込み直す */
@@ -1040,8 +1043,10 @@ function stopAll(){stopPractice();stopDemo()}
 /* ---------- メトロノーム ---------- */
 /* 速さは「曲の最初のテンポが♩＝いくつか」で曲ごとに覚える（CFG.mt[id].b）。途中でテンポが変わる曲は同じ割合で変わり、画面には選んだ区間の始めの速さを出す。
    「テンポで」の練習とテストの間は楽譜の拍に合わせて鳴らし、それ以外の時は一定の速さで鳴らし続ける。お手本の間は鳴らさない */
-const SIGS={"2/4":[2,1],"3/4":[3,1],"4/4":[4,1],"5/4":[5,1],"2/8":[2,.5],"3/8":[3,.5],"6/8":[2,1.5],"9/8":[3,1.5],"12/8":[4,1.5]}; /* [1小節の拍の数, 1拍の長さ（♩＝1）] */
-const MT={on:false,t:0,k:0,q:null,qi:0,sch:[],off:null,timer:0,g:null,b:null,quiet:false,deb:0,taps:[],auto:{}};
+const SIGL=["2/4","3/4","4/4","5/4","6/4","2/2","3/2","2/8","3/8","6/8","9/8","12/8"];
+/* 拍子 → [1小節の拍の数, 1拍の長さ（♩＝1）]。6/8・9/8・12/8 は付点4分音符を1拍とする */
+const sigOf=s=>{const [a,b]=s.split("/").map(Number);return b===8&&a%3===0&&a>3&&a<=12?[a/3,1.5]:[a,4/b]};
+const MT={on:false,t:0,k:0,q:null,qi:0,sch:[],off:null,timer:0,g:null,b:null,quiet:false,deb:0,taps:[],guess:{}};
 const mtCfg=()=>(CFG.mt&&S&&CFG.mt[S.id])||{};
 const mtSet=o=>{CFG.mt=CFG.mt||{};const c=Object.assign({},mtCfg(),o);for(const k in c)if(c[k]==null)delete c[k];CFG.mt[S.id]=c;if(!Object.keys(c).length)delete CFG.mt[S.id];saveCfg()};
 const mtBase=()=>mtCfg().b||null;
@@ -1049,23 +1054,24 @@ const mtBase=()=>mtCfg().b||null;
 const mtScore=()=>{const m=seq[0]??0;let b=S.tempo[0][1];for(const [i,v] of S.tempo)if(i<=m)b=v;return b};
 const mtRaw=()=>(TOV||mtBase()||S.tempo[0][1])*mtScore()/S.tempo[0][1];
 const mtBpm=()=>Math.round(mtRaw());
-/* 1小節の長さ（いちばん多いもの）から拍子を決める。3拍ぶんの小節は3/4と6/8の区別がデータに無いので、
-   2・3拍目の頭と小節の真ん中のどちらで音が始まる（長い音ほど重く数える）ことが多いかで見分ける */
-function mtBarLen(){const c={};for(const M of S.M)c[M[4]]=(c[M[4]]||0)+1;return +Object.keys(c).sort((a,b)=>c[b]-c[a])[0]}
-function mtAuto(){if(MT.auto[S.id])return MT.auto[S.id];const L=mtBarLen();let r={1:"2/8",1.5:"3/8",2:"2/4",4:"4/4",4.5:"9/8",5:"5/4",6:"12/8"}[L]||"4/4";
+/* 拍子の一覧に無い曲（追加したばかりの曲など）だけ：1小節の長さから推定する。
+   3拍ぶんの小節は、2・3拍目の頭と小節の真ん中のどちらで音が始まる（長い音ほど重く数える）ことが多いかで3/4と6/8を見分ける */
+function mtGuess(){if(MT.guess[S.id])return MT.guess[S.id];const c={};for(const M of S.M)c[M[4]]=(c[M[4]]||0)+1;const L=+Object.keys(c).sort((a,b)=>c[b]-c[a])[0];
+  let r={1:"2/8",1.5:"3/8",2:"2/4",4.5:"9/8",5:"5/4",6:"12/8"}[L]||"4/4";
   if(L===3){let a=0,b=0,tri=false;S.N.forEach((ns,m)=>{if(S.M[m][4]!==3)return;const w=x=>ns.reduce((q,n)=>!n[4]&&Math.abs(n[0]-x)<.01?Math.max(q,n[1]):q,0);
       a+=(w(1)+w(2))/2;b+=w(1.5);if(ns.some(n=>Math.abs(n[0]%1-1/3)<.02))tri=true});
     r=!tri&&b>1.2*a?"6/8":"3/4"}
-  return MT.auto[S.id]=r}
-const mtSig=()=>SIGS[mtCfg().s]||SIGS[mtAuto()];
-/* 刻み：n=1小節の拍の数 u=1拍の長さ sub=1拍をいくつに刻むか st=刻みの長さ */
-function mtGrid(){const [n,u]=mtSig(),sub=CFG.mtSub?(u===1.5?3:2):1;return {n,u,sub,st:u/sub}}
+  return MT.guess[S.id]=r}
+/* 楽譜の、小節mの拍子 */
+function mtScoreSig(m){const e=METERS[S.id];if(!e)return mtGuess();if(typeof e==="string")return e;let r=e[0][1];for(const [i,v] of e)if(i<=m)r=v;return r}
+/* 小節mの刻み：n=1小節の拍の数 u=1拍の長さ sub=1拍をいくつに刻むか st=刻みの長さ bar=1小節の刻みの数。手で選んだ拍子があればそれを使う */
+function mtGrid(m){const [n,u]=sigOf(mtCfg().s||mtScoreSig(m??seq[0]??0)),sub=CFG.mtSub?(u===1.5?3:2):1;return {n,u,sub,st:u/sub,bar:n*sub}}
 /* 短い小節の頭が拍子の中のどこか（弱起の小節は小節の終わりに寄せる。くり返しで2つに分かれた小節の後ろ半分は続きから数える） */
-function mtLead(m){const L=mtBarLen(),l=S.M[m][4];if(l>=L-1e-6)return 0;if(m===0)return L-l;const p=S.M[m-1][4];return Math.abs(p+l-L)<1e-6?p:0}
+function mtLead(m){const G=mtGrid(m),L=G.n*G.u,l=S.M[m][4];if(l>=L-1e-6)return 0;if(m===0)return L-l;const p=S.M[m-1][4];return Math.abs(p+l-L)<1e-6?p:0}
 /* 時計（now）から音源の時計へ。currentTime は飛び飛びに進むので、差の一番小さい所を使って揺れをなくす */
 function mtClock(){const d=now()-ctx.currentTime;MT.off=MT.off==null||d-MT.off>.15?d:Math.min(d,MT.off+5e-5);return MT.off}
 const mtLat=()=>{const l=ctx.outputLatency||ctx.baseLatency||0;return l<.5?l:0};
-function mtClick(t,k,G){const lv=k%(G.n*G.sub)===0?0:k%G.sub===0?1:2;
+function mtClick(t,k,G){const lv=k%G.bar===0?0:k%G.sub===0?1:2;
   if(!MT.b)MT.b=[[1760,1],[1175,.75],[880,.35]].map(([f,v])=>{const r=ctx.sampleRate,b=ctx.createBuffer(1,Math.round(r*.06),r),d=b.getChannelData(0);
     for(let i=0;i<d.length;i++){const x=i/r;d[i]=v*Math.min(1,x/.001)*Math.exp(-x/.012)*(Math.sin(2*Math.PI*f*x)+.35*Math.sin(2*Math.PI*f*2.4*x))/1.2}return b});
   const at=t-MT.off-mtLat(),o=ctx.createBufferSource();o.buffer=MT.b[lv];o.connect(MT.g);o.start(Math.max(ctx.currentTime,at));
@@ -1080,21 +1086,21 @@ function mtRetime(head){if(!MT.on||MT.q)return;const f=mtDrop(),l=MT.sch[MT.sch.
 const mtSynced=()=>practicing&&mode==="tempo"&&!waiting;
 /* 「テンポで」の最初の音：鳴っている拍とのずれが小さければ、鳴っている拍の方に楽譜を合わせる（ずれの秒数を返す） */
 function mtSnap(g,t){if(!MT.on||MT.q||MT.quiet)return 0;let l=null;for(const x of MT.sch)if(x.main)l=x;if(!l)return 0;
-  const {u}=mtGrid(),spb=spbAt(g.m),P=u*spb;let d=(t-((g.beat+mtLead(g.m))%u)*spb-l.t)%P;if(d>P/2)d-=P;if(d<-P/2)d+=P;
+  const {u}=mtGrid(g.m),spb=spbAt(g.m),P=u*spb;let d=(t-((g.beat+mtLead(g.m))%u)*spb-l.t)%P;if(d>P/2)d-=P;if(d<-P/2)d+=P;
   return Math.abs(d)<=Math.min(P*.25,win()*.8)?d:0}
 /* 楽譜の拍に合わせた刻みの一覧を作り、いまの所から鳴らす */
-function mtSync(){if(!MT.on||MT.quiet)return;mtDrop();const G=mtGrid(),bar=G.n*G.sub;MT.q=[];let k=0;
-  seq.forEach((m,si)=>{const ld=mtLead(m),len=S.M[m][4],spb=spbAt(m);k=Math.ceil(ld/G.st-1e-6);
-    for(;k*G.st-ld<len-1e-6;k++)MT.q.push({t:t0+segT[si]+(k*G.st-ld)*spb,k})});
-  MT.end={t:t0+total,k:k%bar};
-  const l=MT.sch[MT.sch.length-1],gap=.4*G.st*spbAt(seq[0]),n0=now();MT.qi=MT.q.findIndex(x=>x.t>=n0-.03&&!(l&&x.t-l.t<gap));if(MT.qi<0)MT.qi=MT.q.length;mtPump()}
+function mtSync(){if(!MT.on||MT.quiet)return;mtDrop();MT.q=[];let k=0,G=null;
+  seq.forEach((m,si)=>{G=mtGrid(m);const ld=mtLead(m),len=S.M[m][4],spb=spbAt(m);k=Math.ceil(ld/G.st-1e-6);
+    for(;k*G.st-ld<len-1e-6;k++)MT.q.push({t:t0+segT[si]+(k*G.st-ld)*spb,k:k>=G.bar&&!mtCfg().s?k%G.bar||G.sub:k,G})}); /* 拍子より長い小節（余った拍）には頭の音を付けない */
+  MT.end={t:t0+total,k:k%G.bar};
+  const l=MT.sch[MT.sch.length-1],gap=.4*mtGrid().st*spbAt(seq[0]),n0=now();MT.qi=MT.q.findIndex(x=>x.t>=n0-.03&&!(l&&x.t-l.t<gap));if(MT.qi<0)MT.qi=MT.q.length;mtPump()}
 function mtPump(){if(!MT.on||!ctx||!S||!seq.length)return;
   if(demoOn){if(!MT.quiet){mtDrop();MT.quiet=true;MT.q=null}return}
   if(ctx.state!=="running"){MT.off=null;return}
   mtClock();const n=now(),ah=n+.2+mtLat(),G=mtGrid();
   if(MT.quiet){MT.quiet=false;MT.sch=[];MT.t=n+.15;MT.k=0}
   if(MT.q&&!mtSynced()){const f=mtDrop(),x=f||MT.q[MT.qi]||MT.end;MT.q=null;MT.t=x.t;MT.k=x.k}
-  if(MT.q){while(MT.qi<MT.q.length&&MT.q[MT.qi].t<=ah){const x=MT.q[MT.qi++];if(x.t>n-.05)mtClick(x.t,x.k,G)}
+  if(MT.q){while(MT.qi<MT.q.length&&MT.q[MT.qi].t<=ah){const x=MT.q[MT.qi++];if(x.t>n-.05)mtClick(x.t,x.k,x.G)}
     if(MT.qi<MT.q.length)return;if(MT.end.t>ah)return;MT.t=MT.end.t;MT.k=MT.end.k;MT.q=null}
   const st=mtStep();while(MT.t<n-.05){MT.t+=st;MT.k++}
   while(MT.t<=ah){mtClick(MT.t,MT.k,G);MT.t+=st;MT.k++}}
@@ -1116,7 +1122,8 @@ function mtUI(){if(!S||!S.tempo)return;const v=mtBpm(),{u,sub}=mtGrid(),org=Math
   $("mtinfo").textContent=`楽譜の速さ ♩=${org}`+(u!==1?`・いまの拍子では1分に${Math.round(mtRaw()/u)}拍`:"")+"。「テンポで」の練習もこの速さで進みます。";
   $("mtsubl").textContent=u===1.5?"細かい刻みも鳴らす（1拍を3つ）":"細かい刻みも鳴らす（1拍を2つ）";
   $("mtsub").setAttribute("aria-pressed",!!CFG.mtSub);
-  const s=$("mtsig"),a=mtAuto();if(s.dataset.a!==a){s.dataset.a=a;s.length=0;s.add(new Option(`自動（${a}）`,""));for(const k in SIGS)s.add(new Option(k,k))}s.value=mtCfg().s||""}
+  const s=$("mtsig"),a=mtScoreSig(seq[0]??0),e=METERS[S.id],t=!e?`自動（${a}）`:`楽譜どおり（${a}${Array.isArray(e)?"・途中で変わる":""}）`;
+  if(s.dataset.a!==t){s.dataset.a=t;s.length=0;s.add(new Option(t,""));for(const k of SIGL)s.add(new Option(k,k))}s.value=mtCfg().s||""}
 window.PPmt=()=>MT; /* 動作確認用 */
 $("mtb").onclick=()=>MT.on?mtStop():mtStart();
 const mtPanel=o=>{$("mtp").hidden=!o;$("mts").setAttribute("aria-expanded",o);if(o){const y=document.querySelector(".top").getBoundingClientRect().bottom+8;$("mtp").style.top=y+"px";$("mtp").style.maxHeight=(window.innerHeight-y-8)+"px";$("mtvol").value=CFG.mtVol??70;mtUI()}};
@@ -1125,7 +1132,7 @@ $("mtclose").onclick=()=>mtPanel(false);
 $("mtp").querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>mtTempo(mtBpm()+ +b.dataset.d));
 $("mtorg").onclick=()=>mtTempo(null);
 $("mttap").addEventListener("pointerdown",()=>{const t=now(),T=MT.taps;if(T.length&&t-T[T.length-1]>2.5)T.length=0;T.push(t);if(T.length>6)T.shift();
-  if(T.length<3){if(S)say("同じ速さで、続けてたたいてください。");return}mtTempo(60*mtSig()[1]*(T.length-1)/(t-T[0]))});
+  if(T.length<3){if(S)say("同じ速さで、続けてたたいてください。");return}mtTempo(60*mtGrid().u*(T.length-1)/(t-T[0]))});
 /* 拍子・刻みを変えた時。楽譜に合わせて鳴らしている間は一覧を作り直す */
 const mtReform=()=>{if(MT.on&&MT.q)mtSync();else mtRetime(true);mtUI()};
 $("mtsig").onchange=()=>{mtSet({s:$("mtsig").value||null});mtReform()};
