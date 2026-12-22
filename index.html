@@ -301,7 +301,7 @@ aside h2{margin:0;font-size:17px}
   <div class="sheet" role="dialog" aria-label="設定">
     <h2>設定</h2>
     <div class="srow" style="flex-wrap:wrap">
-      <div style="flex:1;min-width:220px"><b>「弾いた所で」の進み方</b><div class="w">厳しめ：今の場所の音を全部弾くまで進みません。余計な音が混ざった時も、その和音を弾き直すまで進みません。<br>ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます（抜けた音は○で出ます）。</div></div>
+      <div style="flex:1;min-width:220px"><b>「弾いた所で」の進み方</b><div class="w">厳しめ：今の場所の音を全部弾くまで進みません。余計な音が混ざった時も、その和音を弾き直すまで進みません。<br>ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます（抜けた音は○で出ます）。<br>前打音・トリルなどの装飾音も、弾かないと進みません（ゆるめでは「抜け」と数えて進みます）。トリルの回数は自由で、グリッサンドは弾いても弾かなくても進みます。</div></div>
       <div class="seg" id="judge" role="group" aria-label="「弾いた所で」の進み方">
         <button data-j="strict" aria-pressed="true">厳しめ</button>
         <button data-j="loose" aria-pressed="false">ゆるめ</button>
@@ -395,6 +395,12 @@ const getTxt=async u=>{const r=await fetch(u+"?t="+Date.now());if(!r.ok)throw ne
 let METERS={};
 async function loadCatalog(){try{METERS=JSON.parse(await getTxt("songs/meters.json"))}catch(e){}
   try{const c=JSON.parse(await getTxt("songs/catalog.json"));CAT={};for(const x of c.songs)CAT[x.id]=x}catch(e){}}
+/* 装飾音（全曲ぶんを1つのファイルに。曲id → [[種類,小節(0から),拍,手(0=右 1=左),…],…]）
+   g=前打音 [[同時に弾く音],…]（弾く順）、t=トリル・p=プラルトリラーやモルデント（主な音,となりの音）、
+   a=アルペジオ（手 2=両手をまたぐ）、x=グリッサンドの行き先の音（1=お手本でも鳴らす） */
+let ORN={},ornP=null;
+const ornReady=()=>ornP||(PASS?ornP=(async()=>{try{ORN=await decrypt(PASS,JSON.parse(await getTxt("songs/orn.enc.json")));try{localStorage.setItem("pp-orn",JSON.stringify(ORN))}catch(e){}}
+  catch(e){ornP=null;try{ORN=JSON.parse(localStorage.getItem("pp-orn")||"{}")}catch(x){}}})():Promise.resolve());
 async function fetchSong(id,pass){const c=CAT[id];const e1=JSON.parse(await getTxt("songs/"+c.file));const j=await decrypt(pass,e1);
   for(const s of j.songs){s._v=(CAT[s.id]||{}).v||"";MEM[s.id]=s;try{await putSong(s)}catch(e){}}return MEM[id]}
 /* 端末に保存した曲は、サイト側の曲データが新しくなっていたら（版 v が違えば）読み込み直す */
@@ -485,6 +491,7 @@ async function choose(id){
   stopAll();
   const d=id&&await getSong(id);
   if(!d){showWelcome();return}
+  await ornReady();
   S=d;N=S.M.length;try{FLATM=keySides()}catch(e){FLATM=[]}CFG.last=id;if(isBook(id))CFG.lastBook=id;else CFG.lastSong=id;saveCfg();$("song").value=baseOf(id);rhyUI();
   urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
   const imgURL={};for(const [src] of S.pages){const u=S.images&&S.images[src];if(u)imgURL[src]=u}
@@ -604,11 +611,36 @@ function build(){
       const all=by[k],hx={};if(all.some(n=>n.hand==="R"))hx.R=handX(m,beat,0);if(all.some(n=>n.hand==="L"))hx.L=handX(m,beat,1);
       /* 同じ高さの音が楽譜に2つ重なっていても（2声部・両手で同じ音）、鍵盤は1つなので1音として扱う */
       const notes=all.filter((n,i)=>all.findIndex(x=>x.p===n.p)===i);for(const n of notes)n.d=Math.max(...all.filter(x=>x.p===n.p).map(x=>x.d));
-      G.push({si,m,beat,bt:bt+beat,t:t+beat*spb,x:anchorsX(m,beat),hx,notes})});
+      G.push(ornOf({si,m,beat,bt:bt+beat,t:t+beat*spb,x:anchorsX(m,beat),hx,notes}))});
     t+=S.M[m][4]*spb;bt+=S.M[m][4]});
-  segT.push(t);total=t;featG();
+  segT.push(t);total=t;glissG(hf);featG();
   plen=seq.length<=4?seq.length:4;mtUI();
 }
+/* 装飾音：本来の音と同じまとまり（G）に付ける。orn=弾く必要がある装飾音（s=弾く順）、tr=トリルなど（くり返し弾いてよい音と、終わりの拍）、ar=アルペジオ */
+function ornOf(g){g.orn=[];g.tr=[];g.ar=false;
+  for(const e of (ORN[S.id]||[])){if(e[1]!==g.m||Math.abs(e[2]-g.beat)>1e-3)continue;const k=e[0],hand=e[3]?"L":"R";
+    if(k==="a"){if(g.notes.some(n=>e[3]===2||n.hand===hand))g.ar=true;continue}
+    if(k==="x"||!g.notes.some(n=>n.hand===hand))continue;
+    if(k==="g")e[4].forEach((c,s)=>c.forEach(p=>g.orn.push({p,hand,st:0,k,s})));
+    else{const mn=g.notes.find(n=>n.p===e[4]);if(!mn)continue;g.orn.push({p:e[5],hand,st:0,k,s:0});g.tr.push([e[4],e[5],g.bt+mn.d]);mn.d=0} /* 主な音は何度も弾き直すので、長さは見ない */
+  }
+  return g}
+/* グリッサンド：前の音から行き先の音までの間は、どの鍵盤に触れても間違いにしない */
+function glissG(hf){for(const e of (ORN[S.id]||[])){if(e[0]!=="x"||(hf>=0&&e[3]!==hf))continue;const hand=e[3]?"L":"R";
+  G.forEach((g,i)=>{if(g.m!==e[1]||Math.abs(g.beat-e[2])>1e-3)return;g.gl=true;for(let j=i-1;j>=0&&!G[j].notes.some(n=>n.hand===hand);j--)G[j].gl=true})}}
+const ornLeft=g=>g.orn.some(n=>n.st===0);
+const ornNames=(g,L)=>[...new Set((L||g.orn).map(n=>nm(n.p,g.m)))].join("・");
+/* 弾いた音に合う、まだ弾いていない音（装飾音が先、次に本来の音） */
+const findNote=(g,p)=>g.orn.find(n=>n.k==="g"&&n.p===p&&n.st===0)||g.notes.find(n=>n.p===p&&n.st===0)||g.orn.find(n=>n.p===p&&n.st===0);
+/* トリルなどのくり返しの音か（書かれた長さの間と、次の音へ移った直後） */
+function trillOn(p,t){const b=G[gi].bt;for(let i=gi;i>=0&&i>gi-60;i--){const g=G[i];if(g.skip)break;
+  for(const [a,c,end] of g.tr)if((p===a||p===c)&&(end>=b-1e-6||(i<gi&&end>=G[gi-1].bt-1e-6&&t-G[gi-1].done<.2)))return true}
+  return false}
+/* 前打音と同じ高さの音が本来の音にもあり、1回しか弾いていない時は、本来の音を弾いて前打音が抜けたと見る */
+function ornSame(g){for(const n of g.notes)if(n.st===0){const o=g.orn.find(x=>x.p===n.p&&x.st===1);if(o){n.st=1;n.on=o.on;n.off=o.off;o.st=0;if(g.first==null||n.on<g.first)g.first=n.on}}}
+/* 抜けた装飾音の記録（1つの飾りにつき1回） */
+function missOrn(g,keep){const L=g.orn.filter(n=>n.st===0);if(!keep)for(const n of L)n.st=2;if(!L.length||g.ornMiss)return;g.ornMiss=true;
+  R(phraseOf(g.si)).miss.push({g,n:L[0],orn:ornNames(g,L)});logErr(g,L[0].hand);addMark(g.m,g.x,"miss","装飾音 抜け",phraseOf(g.si))}
 /* 音の長さ（拍）：タイでつながる先の音も足す（小節をまたぐ時は、区間の次の小節が楽譜の次の小節の時だけ） */
 function tiedLen(si,m,n){let d=n[1],end=n[0]+n[1],mm=m,k=si;
   for(let guard=0;guard<16;guard++){const len=S.M[mm][4];
@@ -823,7 +855,7 @@ function startPractice(){
 }
 function resetPass(startIdx){
   clearTimeout(settle);settle=0;gi=startIdx;syncIdx=startIdx;recs={};lastDone=0;firstHit=null;
-  for(const g of G){g.first=null;g.done=null;g.logged=false;g.mlog=false;g.bad=false;g._k=null;for(const n of g.notes){n.st=0;n.on=null;n.off=null}}
+  for(const g of G){g.first=null;g.done=null;g.logged=false;g.mlog=false;g.bad=false;g._k=null;g.ornMiss=false;g.last=null;for(const n of [...g.orn,...g.notes]){n.st=0;n.on=null;n.off=null}}
   for(const k in downN)delete downN[k];
   for(let i=0;i<startIdx;i++)G[i].skip=true;for(let i=startIdx;i<G.length;i++)G[i].skip=false;
   curPh=phraseOf(G[startIdx].si);clearPh(curPh);
@@ -845,35 +877,57 @@ const R=ph=>recs[ph]||(recs[ph]=newRec());
 function followNote(p,t){
   let g=G[gi];if(!g)return;
   /* 厳しめ：和音がそろって確定を待っている間（0.06秒）に次の場所の音が来たら、余計な音ではなく次の音として受け取る */
-  if(settle&&g.notes.every(n=>n.st!==0)){const nx=G[gi+1];
-    if(nx&&nx.notes.some(n=>n.p===p&&n.st===0)){clearTimeout(settle);settle=0;const i=gi;advance(i,settleT);if(!practicing||gi!==i+1||!G[gi])return;g=G[gi]}}
-  const pend=g.notes.find(n=>n.p===p&&n.st===0);
+  if(settle&&g.notes.every(n=>n.st!==0)&&!g.tr.some(x=>x[0]===p||x[1]===p)){const nx=G[gi+1];
+    if(nx&&findNote(nx,p)){clearTimeout(settle);settle=0;const i=gi;advance(i,settleT);if(!practicing||gi!==i+1||!G[gi])return;g=G[gi]}}
+  const strict=CFG.judge!=="loose",trill=trillOn(p,t);
+  const pend=findNote(g,p);
   if(pend){
-    /* 厳しめ：和音は同時に。最初の音から0.3秒以上おくれて残りの音を弾いたら弾き直し */
-    if(CFG.judge!=="loose"&&g.first!=null&&t-g.first>CHORD_GAP){countErr(g);redo(g,"和音の音がそろっていません。同時に弾き直してください。");hit(gi,pend,t);return}
+    if(strict&&g.first!=null||strict&&g.last!=null){
+      /* 厳しめ：和音は同時に。最初の音から0.3秒以上おくれて残りの音を弾いたら弾き直し。
+         装飾音やアルペジオのある所は順に弾くので、前の音から次の音までの間隔で見る */
+      const late=g.orn.length?t-g.last>ORN_GAP:g.ar?t-g.last>ARP_GAP:t-g.first>CHORD_GAP;
+      if(late){
+        /* トリルやグリッサンドの途中で次の和音の音に触れただけなら、間違いにせず数え直す */
+        if(g.gl||trill||g.notes.every(n=>n.st===0||trillOn(n.p,t)))for(const n of [...g.orn,...g.notes]){n.st=0;g.first=null}
+        else{countErr(g);redo(g,g.orn.length?`装飾音（${ornNames(g)}）から続けて弾き直してください。`:"和音の音がそろっていません。同時に弾き直してください。")}
+        hit(gi,findNote(g,p),t);return}
+      /* 前打音は本来の音より先に。ほとんど同時（0.12秒以内）なら順番は問わない */
+      const ord=n=>n.k==="g"?n.s:99;
+      if(pend.k==="g"&&[...g.orn,...g.notes].some(n=>n.hand===pend.hand&&n.st===1&&ord(n)>pend.s&&t-n.on>.12)){countErr(g,pend.hand);redo(g,`装飾音（${ornNames(g)}）を先に弾いてから、本来の音を弾いてください。`);hit(gi,findNote(g,p),t);return}}
     hit(gi,pend,t);return}
+  /* 厳しめ：装飾音のある所で止まったあと、はじめから弾き直した時は数え直す */
+  if(strict&&g.orn.length&&g.last!=null&&t-g.last>ORN_GAP&&[...g.orn,...g.notes].some(n=>n.p===p)){for(const n of [...g.orn,...g.notes])n.st=0;g.first=g.last=null;hit(gi,findNote(g,p),t);return}
+  /* トリルのくり返し・グリッサンドの途中の音は気にしない */
+  if(trill||g.gl){const L=g.notes.filter(n=>n.st===1);if(L.length===1&&L[0].p===p&&!g.orn.length){L[0].on=t;g.first=g.last=t}return}
+  if(g.orn.some(n=>n.p===p&&n.st===1))return;
   /* 弾き直し：ゆるめは今と1つ前の音なら気にしない。厳しめは今の和音で弾いたばかりの音だけ気にしない（前の音に戻ったら間違い） */
-  if(CFG.judge==="loose"){if(g.notes.some(n=>n.p===p)||(gi>0&&G[gi-1].notes.some(n=>n.p===p)))return}
+  if(CFG.judge==="loose"){if(g.notes.some(n=>n.p===p)||(gi>0&&[...G[gi-1].notes,...G[gi-1].orn].some(n=>n.p===p)))return}
   else if(g.notes.some(n=>n.p===p&&n.st===1))return;
   if(otherHand(g,p))return; /* 片手の練習中に、もう片方の手の音を弾いても気にしない */
+  const nx=G[gi+1],nh=nx&&findNote(nx,p);
+  /* 厳しめ：本来の音だけ弾いて次へ行こうとした時は、装飾音が抜けていることを知らせて弾き直し */
+  if(nh&&g.orn.length)ornSame(g);
+  if(CFG.judge!=="loose"&&nh&&ornLeft(g)&&g.notes.every(n=>n.st!==0)){countErr(g,g.orn[0].hand);missOrn(g,true);redo(g,`装飾音（${ornNames(g)}）が抜けています。${where(g)}をもう一度弾いてください。`);return}
   if(CFG.judge!=="loose"){wrongNote(g,p);redo(g);return}
-  const nx=G[gi+1],nh=nx&&nx.notes.find(n=>n.p===p&&n.st===0);
   if(CFG.judge==="loose"&&nh&&g.notes.some(n=>n.st===1)){
     for(const n of g.notes)if(n.st===0){n.st=2;R(phraseOf(g.si)).miss.push({g,n});logErr(g,n.hand);addMark(g.m,g.x,"miss",nm(n.p,g.m)+" 抜け",phraseOf(g.si))}
-    gi++;checkPhrase();hit(gi,nh,t);return}
+    missOrn(g);gi++;checkPhrase();hit(gi,nh,t);return}
   wrongNote(g,p);
 }
 /* 厳しめ：余計な音が混ざったら、その和音は弾き直し。和音がそろってから少し（0.06秒）待ち、その間に余計な音が来ても弾き直し */
 let settle=0,settleT=0;
-const CHORD_GAP=.3;
+const CHORD_GAP=.3,ORN_GAP=1,ARP_GAP=.6;
+/* 前打音1つの長さの目安（秒） */
+const ORN_STEP=.085;
 /* 片手の練習中、もう片方の手の音として許すのは、今の位置の前後1拍にある音だけ */
 function otherHand(g,p){if(CFG.hand==="B")return false;const h=CFG.hand==="L"?1:0;const len=S.M[g.m][4],nm2=nextMeasure(g.m);
   if(S.N[g.m].some(n=>n[2]===p&&n[3]!==h&&Math.abs(n[0]-g.beat)<=1))return true;
-  return nm2>=0&&g.beat+1>len&&S.N[nm2].some(n=>n[2]===p&&n[3]!==h&&n[0]<=g.beat+1-len)}
-function redo(g,msg){clearTimeout(settle);settle=0;for(const n of g.notes)n.st=0;g.first=null;g.bad=true;say(msg||"余計な音が入りました。この和音をもう一度弾いてください。")}
-function hit(i,n,t){{const o=downN[n.p];if(o&&o!==n&&o.off==null&&t>=o.on)o.off=t}n.st=1;n.on=t;n.off=null;downN[n.p]=n;const g=G[i];if(g.first==null)g.first=t;
-  if(g.notes.every(x=>x.st!==0)){
-    if(CFG.judge!=="loose"){clearTimeout(settle);settleT=t;settle=setTimeout(()=>{settle=0;if(practicing&&gi===i&&g.notes.every(x=>x.st!==0))advance(i,t)},60);return}
+  if((ORN[S.id]||[]).some(e=>e[1]===g.m&&e[3]!==h&&e[3]!==2&&Math.abs(e[2]-g.beat)<=1&&(e[0]==="g"?e[4].some(c=>c.includes(p)):e[5]===p&&"tp".includes(e[0]))))return true;
+  return nm2>=0&&g.beat+1>len&&(S.N[nm2].some(n=>n[2]===p&&n[3]!==h&&n[0]<=g.beat+1-len)||(ORN[S.id]||[]).some(e=>e[0]==="g"&&e[1]===nm2&&e[3]!==h&&e[2]<=g.beat+1-len&&e[4].some(c=>c.includes(p))))}
+function redo(g,msg){clearTimeout(settle);settle=0;for(const n of [...g.orn,...g.notes])n.st=0;g.first=g.last=null;g.bad=true;say(msg||"余計な音が入りました。この和音をもう一度弾いてください。")}
+function hit(i,n,t){{const o=downN[n.p];if(o&&o!==n&&o.off==null&&t>=o.on)o.off=t}n.st=1;n.on=t;n.off=null;downN[n.p]=n;const g=G[i];g.last=t;if(g.first==null&&!n.k)g.first=t;
+  if(g.notes.every(x=>x.st!==0)&&!ornLeft(g)){
+    if(CFG.judge!=="loose"){clearTimeout(settle);settleT=t;settle=setTimeout(()=>{settle=0;if(practicing&&gi===i&&g.notes.every(x=>x.st!==0)&&!ornLeft(g))advance(i,t)},60);return}
     advance(i,t)}}
 function advance(i,t){const g=G[i];{
     const prev=G[i-1];
@@ -961,20 +1015,30 @@ function finishPass(){emit(curPh);rhythmPass();logPass(true);
 /* 曲のテンポで進むモード */
 const win=()=>Math.max(.12,Math.min(.3,spbAt(seq[0])*.4));
 function tempoNote(p,t){
-  if(waiting){const g=G[syncIdx];if(g.notes.some(n=>n.p===p)){t0=t-g.t-mtSnap(g,t);waiting=false;mtSync();raf=requestAnimationFrame(tick)}else return}
+  if(waiting){const g=G[syncIdx];if(findNote(g,p)){
+    /* 前打音から始まる時は、その分だけ拍の頭を後ろに置く */
+    const q=findNote(g,p),ld=q.k==="g"?ORN_STEP*(1+Math.max(...g.orn.filter(n=>n.hand===q.hand).map(n=>n.s))-q.s):0;t0=t+ld-g.t-mtSnap(g,t+ld);waiting=false;mtSync();raf=requestAnimationFrame(tick)}else return}
   const st=t-t0,w=win();
   let best=null,bd=1e9;
   for(let i=Math.max(0,gi-2);i<G.length&&G[i].t<=st+w;i++){if(G[i].skip)continue;const d=Math.abs(G[i].t-st);if(d>w)continue;
     const n=G[i].notes.find(n=>n.p===p&&n.st===0);if(n&&d<bd){best=[i,n];bd=d}}
+  /* 装飾音：前打音は拍の少し前から、トリルは書かれた長さの間に弾けばよい */
+  for(let i=Math.max(0,gi-2);i<G.length&&G[i].t<=st+w+.3;i++){const g=G[i];if(g.skip||(best&&best[0]<i))continue;
+    const q=findNote(g,p);if(!q||!q.k)continue;if(st>g.t+w+(q.k==="g"?0:.2))continue;q.st=1;q.on=t;return}
   if(best){best[1].st=1;best[1].on=t;R(phraseOf(G[best[0]].si)).tim.push(st-G[best[0]].t);return}
+  for(let i=Math.max(0,gi-60);i<G.length&&G[i].t<=st+w;i++)for(const [a,c,end] of G[i].tr)if((p===a||p===c)&&st<=G[i].t+(end-G[i].bt)*spbAt(G[i].m)+w){
+    /* トリルのくり返し。トリルの終わりの音が、同じ高さの次の音として先に数えられていたら、拍に近い方の時刻に直す */
+    for(let j=Math.max(i+1,gi-2);j<G.length&&G[j].t<=st+w;j++){const n=G[j].notes.find(n=>n.p===p&&n.st===1);if(n&&Math.abs(st-G[j].t)<Math.abs(n.on-t0-G[j].t))n.on=t}
+    return}
+  for(let i=Math.max(0,gi-1);i<G.length&&i<=gi+1;i++)if(G[i].gl&&st<=G[i].t+w)return; /* グリッサンドの途中 */
   /* 合う音が無い：近くのグループで間違えた音 */
   let gg=null,gd=1e9;for(let i=Math.max(0,gi-2);i<G.length&&i<gi+4;i++){const d=Math.abs(G[i].t-st);if(d<gd){gd=d;gg=G[i]}}
-  if(gg&&gd<spbAt(gg.m)&&!gg.notes.some(n=>n.p===p))wrongNote(gg,p)}
+  if(gg&&gd<spbAt(gg.m)&&![...gg.notes,...gg.orn].some(n=>n.p===p))wrongNote(gg,p)}
 function tick(){if(!practicing||waiting)return;
   const st=now()-t0,w=win();
-  while(gi<G.length&&G[gi].t+w<st){const g=G[gi];if(!g.skip)for(const n of g.notes)if(n.st===0){n.st=2;R(phraseOf(g.si)).miss.push({g,n});logErr(g,n.hand);addMark(g.m,g.x,"miss",nm(n.p,g.m)+" 抜け",phraseOf(g.si))}
+  while(gi<G.length&&G[gi].t+w+(G[gi].tr.length&&ornLeft(G[gi])?.2:0)<st){const g=G[gi];if(!g.skip){ornSame(g);missOrn(g)}if(!g.skip)for(const n of g.notes)if(n.st===0){n.st=2;R(phraseOf(g.si)).miss.push({g,n});logErr(g,n.hand);addMark(g.m,g.x,"miss",nm(n.p,g.m)+" 抜け",phraseOf(g.si))}
     gi++;checkPhrase()}
-  if(st>total+w){finishPass();return}
+  if(st>total+w&&gi>=G.length){finishPass();return}
   let si=0;while(si<seq.length-1&&st>=segT[si+1])si++;
   const m=seq[si],beat=Math.max(0,(st-segT[si])/spbAt(m));setPos(m,anchorsX(m,beat),seq[si+1]??-1);
   raf=requestAnimationFrame(tick)}
@@ -994,6 +1058,67 @@ function noteLengths(P,k0){const out=[],tn=now();
       else if(act-exp>=Math.max(.5*spb,.2))out.push({g,n,short:false,x:(act-exp)/spb})}}
   return out.sort((a,b)=>b.x-a.x)}
 
+/* ---------- 表現：ペダルと強弱（曲データに楽譜の記号 S.marks がある曲だけ） ----------
+   S.marks = {ped:[[小節,拍,終わりの小節,拍,(1=sim.)]], nop:[[小節,拍,小節,拍]]（no pedal）, dyn:[[小節,拍,"mf"]], hair:[[小節,拍,小節,拍,"<"|">"]]}
+   小節は0から。強さは鍵盤を押した強さ（ベロシティ）を、その人のその時の弾き方どうしで比べる（ピアノごとの差が出ないように） */
+const VEL=[];
+function velNote(p,t,v){VEL.push([p,t,v]);if(VEL.length>4000)VEL.splice(0,1000)}
+function velAt(p,t){for(let i=VEL.length-1;i>=0&&i>VEL.length-400;i--){const e=VEL[i];if(e[0]===p&&Math.abs(e[1]-t)<.03)return e[2]}return null}
+const DYNL={ppp:0,pp:1,p:2,mp:3,mf:4,f:5,ff:6,fff:7};
+const markWhere=(m,b)=>where({m,beat:b});
+function expressCheck(ph){const K=S&&S.marks;if(!K)return [];
+  /* 区間の中での拍の通し番号（くり返しがあっても順に数える） */
+  const segB=[];{let b=0;for(const m of seq){segB.push(b);b+=S.M[m][4]}}
+  const posOf=(si,m,b)=>{let x=segB[si],mm=seq[si],k=si;while(mm!==m){if(seq[k+1]!==mm+1)return null;x+=S.M[mm][4];mm++;k++}return x+b};
+  /* 弾いた音の時刻（このとおり弾いた時のその拍の時刻） */
+  const pts=[],notes=[];
+  for(const g of G){if(g.skip)continue;let tm=g.first;
+    for(const n of g.notes)if(n.st===1&&n.on!=null){if(tm==null||n.on<tm)tm=n.on;const v=velAt(n.p,n.on);if(v!=null)notes.push({bt:g.bt,v,g})}
+    if(tm!=null)pts.push([g.bt,tm,g])}
+  if(pts.length<3)return [];
+  const T=bt=>{if(bt<pts[0][0]-1e-6||bt>pts[pts.length-1][0]+1e-6)return null;
+    for(let i=1;i<pts.length;i++)if(pts[i][0]>=bt-1e-9){const [b0,t0_]=pts[i-1],[b1,t1]=pts[i];return b1>b0?t0_+(t1-t0_)*(bt-b0)/(b1-b0):t1}
+    return pts[pts.length-1][1]};
+  const spbNow=bt=>{let a=pts[0],b=pts[pts.length-1];for(const q of pts){if(q[0]<=bt-2)a=q;if(q[0]>=bt+2){b=q;break}}return b[0]>a[0]?(b[1]-a[1])/(b[0]-a[0]):.5};
+  const downFrac=(ta,tb)=>{if(tb<=ta)return PED.iv.some(([s,e])=>s<=ta&&(e==null||e>ta))?1:0;let x=0;for(const [s,e] of PED.iv){const a=Math.max(s,ta),b=Math.min(e==null?tb:e,tb);if(b>a)x+=b-a}return x/(tb-ta)};
+  const upIn=(ta,tb)=>PED.iv.length===0||!PED.iv.some(([s,e])=>s<=ta&&(e==null||e>=tb));
+  const sis=[];for(let si=ph*plen;si<Math.min(seq.length,ph*plen+plen);si++)sis.push(si);
+  const P=[],D=[];
+  /* ペダル */
+  const segs=[];
+  for(const si of sis){const m=seq[si];
+    for(const q of (K.ped||[]))if(q[0]===m){const a=posOf(si,m,q[1]),b=posOf(si,q[2],q[3]);if(a==null)continue;segs.push({a,b:b==null?segB[si]+S.M[m][4]:b,m,beat:q[1],sim:!!q[4]})}
+    for(const q of (K.nop||[]))for(let mm=q[0];mm<=q[2];mm++)if(mm===m){const a=segB[si]+(mm===q[0]?q[1]:0),b=segB[si]+(mm===q[2]?q[3]:S.M[m][4]);segs.push({a,b,m,beat:mm===q[0]?q[1]:0,nop:true})}}
+  segs.sort((x,y)=>x.a-y.a);
+  const seen=new Set();
+  for(const sg of segs){const ta=T(sg.a),tb=T(sg.b);if(ta==null||tb==null||tb-ta<.15)continue;const sp=spbNow(sg.a);const fr=downFrac(ta,tb);
+    if(sg.nop){if(fr>.25&&!seen.has("n"+sg.m)){seen.add("n"+sg.m);P.push({m:sg.m,b:sg.beat,t:"ペダルなし（no pedal）の所で踏んでいます"})}continue}
+    if(fr<.4){P.push({m:sg.m,b:sg.beat,t:"ペダルを踏んでいません"});continue}
+    if(sg.sim)continue;
+    /* 踏みかえ：前のペダルがちょうどここで終わる時は、ここで一度上げてから踏み直す */
+    const prev=segs.find(x=>!x.nop&&x!==sg&&Math.abs(x.b-sg.a)<1e-3);
+    if(prev&&!upIn(ta-.25*sp,ta+.75*sp))P.push({m:sg.m,b:sg.beat,t:"ここで踏みかえていません（前の和音の響きが残ります）"});
+    /* 離す所：次のペダルが続かない時は、終わりの所までに上げる */
+    const next=segs.find(x=>!x.nop&&x!==sg&&Math.abs(x.a-sg.b)<1e-3);
+    if(!next){const te=T(sg.b+.5);if(te!=null&&downFrac(tb,te)>.9){P.push({m:sg.m,b:sg.beat,t:"ペダルを上げるのが遅れています"})}}}
+  /* 強弱：記号の前後1小節ずつの、押した強さの平均を比べる */
+  const all=[];for(const q of (K.dyn||[]))all.push(q);all.sort((x,y)=>x[0]-y[0]||x[1]-y[1]);
+  const avg=(a,b)=>{const xs=notes.filter(x=>x.bt>=a-1e-6&&x.bt<b-1e-6).map(x=>x.v);return xs.length>=4?xs.reduce((s,v)=>s+v,0)/xs.length:null};
+  for(const si of sis){const m=seq[si];
+    for(const q of all)if(q[0]===m){const lv=DYNL[q[2]];const pr=all.filter(x=>x[0]<m||(x[0]===m&&x[1]<q[1])).pop();if(!pr||DYNL[pr[2]]===lv)continue;
+      const a=posOf(si,m,q[1]);const len=S.M[m][4];const v0=avg(a-len,a),v1=avg(a,a+len);if(v0==null||v1==null)continue;
+      const up=lv>DYNL[pr[2]],d=v1-v0;
+      if(up?d<4:d>-4)D.push({m,b:q[1],t:`${q[2]}（${pr[2]}より${up?"強く":"弱く"}）になっても、${Math.abs(d)<4?"強さがほとんど変わっていません":`逆に${d>0?"強く":"弱く"}なっています`}（押した強さ ${Math.round(v0)}→${Math.round(v1)}）`})}
+    for(const q of (K.hair||[]))if(q[0]===m){const a=posOf(si,m,q[1]),b=posOf(si,q[2],q[3]);if(a==null||b==null)continue;
+      const xs=notes.filter(x=>x.bt>=a-1e-6&&x.bt<=b+1e-6);if(xs.length<4)continue;
+      let mx=0,my=0;for(const x of xs){mx+=x.bt;my+=x.v}mx/=xs.length;my/=xs.length;let sxx=0,sxy=0;for(const x of xs){sxx+=(x.bt-mx)**2;sxy+=(x.bt-mx)*(x.v-my)}
+      if(sxx<=0)continue;const ch=sxy/sxx*(b-a),cr=q[4]==="<";
+      if(cr?ch<5:ch>-5)D.push({m,b:q[1],t:`${cr?"クレッシェンド（だんだん強く）":"デクレッシェンド（だんだん弱く）"}になっていません（強さの変化 ${ch>=0?"+":""}${Math.round(ch)}）`})}}
+  const L=[];
+  for(const x of P.slice(0,2)){L.push(`<b>ペダル</b> ${markWhere(x.m,x.b)}：${x.t}`);logIss(x.m,"pd")}
+  for(const x of D.slice(0,2)){L.push(`<b>強弱</b> ${markWhere(x.m,x.b)}：${x.t}`);logIss(x.m,"dy")}
+  return L}
+
 /* ---------- フレーズごとの指摘 ---------- */
 function where(g){const b=Math.floor(g.beat+1e-6)+1,f=g.beat-Math.floor(g.beat+1e-6);return `${g.m+1}小節${b}拍目${f>0.4&&f<0.6?"の裏":""}`}
 const fmtBeat=d=>d>=.9?d.toFixed(1).replace(/\.0$/,""):d>=.6?"3/4":d>=.4?"1/2":d>=.3?"1/3":"1/4";
@@ -1001,7 +1126,7 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
   for(const w of r.wrong){const same=((w.p-w.exp.p)%12+12)%12===0;
     L.push(`<b class="r">${HN[w.exp.hand]}</b> ${where(w.g)}：${nm(w.exp.p,w.g.m)} のところで ${same?"オクターブ違いの ":""}${nm(w.p,w.g.m)}`)}
   const seen=new Set();
-  for(const x of r.miss){const k=x.g.m+":"+x.n.p;if(seen.has(k))continue;seen.add(k);L.push(`<b class="r">${HN[x.n.hand]}</b> ${where(x.g)}の ${nm(x.n.p,x.g.m)} が抜けました`)}
+  for(const x of r.miss){const k=x.g.m+":"+(x.orn?"o"+x.g.beat:x.n.p);if(seen.has(k))continue;seen.add(k);L.push(x.orn?`<b class="r">${HN[x.n.hand]}</b> ${where(x.g)}の <b>装飾音</b>（${x.orn}）が抜けました`:`<b class="r">${HN[x.n.hand]}</b> ${where(x.g)}の ${nm(x.n.p,x.g.m)} が抜けました`)}
   const strict=mode==="follow"&&CFG.judge!=="loose"; /* 厳しめでは音だけを指摘し、テンポや止まりは指摘しない */
   const follow=mode==="follow";
   if(!strict&&!follow)for(const s of r.stop){L.push(`<b>止まり</b> ${where(s.g)}の前で${s.gap.toFixed(1)}秒止まりました`);logIss(s.g.m,"st")}
@@ -1038,6 +1163,7 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
   if(!strict){const r2=rhythmScan(G.filter(g=>phraseOf(g.si)===ph));
     if(r2.all){L.unshift(`<b class="r">リズム</b> 全体に楽譜と違います。${rhAllText(r2)}`);logRh(r2)}
     else if(!follow&&r2.bad.length){for(const v of r2.bad.slice().sort((a,b)=>Math.abs(b.dev)-Math.abs(a.dev)).slice(0,2))L.push(`<b>リズム</b> ${where(v.g)}：${rhText({kinds:{[v.kind]:1},dev:v.dev})}`);logRh(r2)}}
+  if(!strict)for(const x of expressCheck(ph))L.push(x);
   const shown=L.slice(0,5);if(L.length>5)shown.push(`ほか${L.length-5}件`);
   if(!L.length)shown.push("ミスなし。よく弾けていました");
   const c=document.createElement("div");c.className="card new";
@@ -1089,7 +1215,7 @@ function onMidi(ev){const d=ev.data;if(!d||d.length<3)return;const s=d[0]&0xf0,p
   const a=now(),ts=Math.min(ev.timeStamp>0?ev.timeStamp/1000:a,a);
   if(s===0x80||(s===0x90&&d[2]===0)){MON.off++;monAdd("離す "+nm(p)+(Math.floor(p/12)-1));delete keyDown[p];noteOff(p,ts);return}
   if(s===0x90){MON.on++;MON.vmin=Math.min(MON.vmin??127,d[2]);MON.vmax=Math.max(MON.vmax??0,d[2]);monAdd("押す "+nm(p)+(Math.floor(p/12)-1)+" 強さ"+d[2]);
-    if(keyDown[p]!=null&&a-keyDown[p]<.25)return;keyDown[p]=a;noteOn(p,ts);return}
+    if(keyDown[p]!=null&&a-keyDown[p]<.25)return;keyDown[p]=a;velNote(p,ts,d[2]);noteOn(p,ts);return}
   if(s===0xB0){MON.cc[p]=(MON.cc[p]||0)+1;
     if(p===64){const on=d[2]>=64;MON.pedVals.add(d[2]);if(on&&!MON.pedDown)MON.ped++;if(on!==MON.pedDown)monAdd("右ペダル "+(on?"踏む":"離す"));MON.pedDown=on;pedal(on,ts)}
     else if(!$("setov").hidden)monDraw()}}
@@ -1129,10 +1255,24 @@ async function startDemo(){if(!S)return;stopPractice();
   try{await ensureAudio()}catch(e){say("音を出せませんでした。もう一度押してください。");return}
   demoB=true;build();const hv=CFG.hand==="B"?-1:CFG.hand==="L"?1:0;dq=[];
   seq.forEach((m,i)=>{const spb=spbAt(m);for(const n of S.N[m]){if(hv>=0&&n[3]!==hv)continue;if(n[4]&&i>0&&seq[i-1]===m-1)continue;
-    const tt=segT[i]+n[0]*spb;if(tt>=total)continue;if(dq.some(q=>q.p===n[2]&&Math.abs(q.t-tt)<1e-6))continue;dq.push({t:tt,dur:Math.min(n[1]*spb,total-tt),p:n[2],v:n[5]!=null?n[5]:.65})}});
-  dq.sort((a,b)=>a.t-b.t);dqi=0;dt0=ctx.currentTime+.15;demoOn=true;$("demo").textContent="■ 止める";
+    const tt=segT[i]+n[0]*spb;if(tt>=total)continue;if(dq.some(q=>q.p===n[2]&&Math.abs(q.t-tt)<1e-6))continue;dq.push({t:tt,dur:Math.min(n[1]*spb,total-tt),p:n[2],v:n[5]!=null?n[5]:.65,i,h:n[3],b:n[0]})}});
+  ornDemo(hv);
+  dq.sort((a,b)=>a.t-b.t);dqi=0;dt0=ctx.currentTime+.15+Math.max(0,-(dq.length?dq[0].t:0));demoOn=true;$("demo").textContent="■ 止める";
   say(`${from===1&&to===N?"全体":from+"〜"+to+"小節"}のお手本を${{R:"右手",L:"左手",B:"両手"}[CFG.hand]}で再生中`);
   dtimer=setInterval(pump,25);pump();draf=requestAnimationFrame(dtick)}
+/* お手本の装飾音：前打音は拍の直前に、トリルは2つの音を交互に、アルペジオは下から順に、グリッサンドは白鍵を続けて鳴らす */
+function ornDemo(hv){const E=ORN[S.id]||[],add=[];
+  seq.forEach((m,i)=>{for(const e of E){if(e[1]!==m)continue;const [k,,b,h]=e;if(hv>=0&&h!==hv&&h!==2)continue;
+    const L=dq.filter(q=>q.i===i&&Math.abs(q.b-b)<1e-6&&(h===2||q.h===h));if(!L.length)continue;const T=segT[i]+b*spbAt(m),v=L[0].v;
+    if(k==="g"){const n=e[4].length,st=Math.min(ORN_STEP,.4*spbAt(m)/n);e[4].forEach((c,j)=>c.forEach(p=>add.push({t:T-(n-j)*st,dur:st*1.1,p,v:v*.85})))}
+    else if(k==="a")L.sort((x,y)=>x.p-y.p).forEach((q,j)=>{const d=Math.min(j*.035,q.dur*.5);q.t+=d;q.dur-=d});
+    else if(k==="t"||k==="p"){const q=L.find(q=>q.p===e[4]);if(!q)continue;const g=G.find(g=>g.si===i&&Math.abs(g.beat-b)<1e-3),tr=g&&g.tr.find(x=>x[0]===e[4]);
+      const D=Math.max(q.dur,tr?Math.min((tr[2]-g.bt)*spbAt(m),total-T):0),st=.075,n=k==="p"?3:Math.max(3,2*Math.floor((D/st-1)/2)+1),s1=Math.min(st,D/n);
+      q.dur=s1*1.1;for(let j=1;j<n;j++)add.push({t:T+j*s1,dur:j===n-1?Math.max(s1,D-j*s1):s1*1.1,p:e[4+j%2],v:v*(j%2?.8:.9)})}
+    else if(k==="x"&&e[4]){const pr=dq.filter(q=>q.h===h&&q.t<T-1e-6);if(!pr.length)continue;const t1=Math.max(...pr.map(q=>q.t)),P=pr.filter(q=>q.t>t1-1e-6).map(q=>q.p),Q=L.map(q=>q.p);
+      const up=Math.min(...Q)>Math.min(...P),a=up?Math.max(...P):Math.min(...P),z=up?Math.min(...Q):Math.max(...Q);if((z-a)*(up?1:-1)<5)continue;
+      const W=[];for(let p=a+(up?1:-1);p!==z;p+=up?1:-1)if(!BLK.has(p%12))W.push(p);const t2=Math.max(t1+(T-t1)*.4,T-.05*W.length),st=(T-t2)/W.length;W.forEach((p,j)=>add.push({t:t2+j*st,dur:st*1.5,p,v:v*.7}))}}});
+  dq.push(...add)}
 function pump(){const ah=ctx.currentTime+.25;while(dqi<dq.length&&dt0+dq[dqi].t<=ah){const e=dq[dqi++];voice(e.p,dt0+e.t,e.dur,e.v)}}
 function dtick(){if(!demoOn)return;const st=ctx.currentTime-dt0;if(st>total+.3){stopDemo();say("お手本の再生が終わりました。");return}
   let si=0;while(si<seq.length-1&&st>=segT[si+1])si++;const m=seq[si];
@@ -1489,7 +1629,7 @@ function endTest(done){const t=testing;if(!t)return;testing=null;TOV=null;mode=t
   pressSeg("mode","v",mode);pressSeg("hands","h",CFG.hand);repUI();if(S){setRange(t.from,t.to)}
   if(!done)say("テストを中止しました（記録はしていません）。")}
 function testResult(){const t=testing;let tot=0,hitN=0,wr=0;
-  for(const g of G){if(g.skip)continue;for(const n of g.notes){tot++;if(n.st===1)hitN++}}
+  for(const g of G){if(g.skip)continue;for(const n of g.notes){tot++;if(n.st===1)hitN++}if(g.orn.length){tot++;if(g.orn.every(n=>n.st===1))hitN++}} /* 装飾音は1つの飾りで1音と数える */
   for(const r of Object.values(recs))wr+=r.wrong.length;
   const acc=tot?hitN/tot:0,miss=tot-hitN,err=miss+wr,allow=testAllow(tot),stops=testStops(),rh=rhythmScan(G),rA=rhAllow(rh.n),rOk=rh.bad.length<=rA,ok=tot>0&&stops===0&&err<=allow&&rOk;
   const T=LOG.tests[S.id]||(LOG.tests[S.id]={ok:false,hist:[]});T.hist.push({d:today(),bpm:t.bpm,acc:+acc.toFixed(3),w:wr,s:stops,r:rh.bad.length,ok});while(T.hist.length>10)T.hist.shift();
@@ -1516,7 +1656,7 @@ $("setb").onclick=()=>{drawSet();monDraw();ghUI();$("syncst2").textContent=SY.ms
 $("setclose").onclick=()=>{$("setov").hidden=true};
 $("monclr").onclick=()=>{Object.assign(MON,{on:0,off:0,vmin:null,vmax:null,ped:0,pedVals:new Set(),cc:{},last:[]});monDraw()};
 /* 練習記録を文字にする（チャットに貼って相談する用） */
-const KN={r:"リズムのくずれ",b:"拍のずれ",s:"音を短く切った",l:"音を伸ばしすぎ",st:"止まり"};
+const KN={r:"リズムのくずれ",b:"拍のずれ",s:"音を短く切った",l:"音を伸ばしすぎ",st:"止まり",pd:"ペダル",dy:"強弱"};
 const titleOf=id=>(CAT[id]&&CAT[id].title)||(MEM[id]&&MEM[id].title)||(LIST.find(x=>x.id===id)||{}).title||id;
 const HNM={B:"両手",R:"右手",L:"左手"};
 function logText(){const lim=new Date(Date.now()-14*864e5),limD=lim.getFullYear()+"-"+String(lim.getMonth()+1).padStart(2,"0")+"-"+String(lim.getDate()).padStart(2,"0");
@@ -1559,7 +1699,7 @@ $("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=
 $("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
 window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 setTimeout(()=>{try{initMIDI()}catch(e){}},300);
-window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand)}))};
+window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,dq:()=>dq};
 
 /* 起動 */
 (async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();if(PASS)await Promise.race([syncRun(syncPull),new Promise(r=>setTimeout(r,4000))]);await refreshList();
