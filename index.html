@@ -191,6 +191,7 @@ aside h2{margin:0;font-size:17px}
     <button data-l="book" aria-pressed="false">教本</button>
   </div>
   <select id="song" aria-label="曲"></select>
+  <select id="sort" aria-label="曲の並び順" hidden><option value="name">名前順</option><option value="easy">やさしい順</option><option value="hard">難しい順</option></select>
   <div class="seg" id="rhy" role="group" aria-label="リズム" hidden>
     <button data-r="">そのまま</button><button data-r="dot">付点</button><button data-r="rdot">逆付点</button>
   </div>
@@ -378,7 +379,7 @@ const HN={R:"右手",L:"左手"};
 /* ---------- 設定 ---------- */
 const ACTS=[["restart","区間の頭に戻る"],["prev","前の段へ"],["next","次の段へ"],["toggle","練習の開始／停止"],["demo","お手本の再生／停止"],["none","何もしない"]];
 const KEYS=[[21,"ラ（A0）","いちばん左の白鍵"],[22,"シ♭（A♯0）","いちばん左の黒鍵"],[23,"シ（B0）","左から2つめの白鍵"],[108,"ド（C8）","いちばん右の白鍵"]];
-let CFG={keyOps:true,map:{21:"restart",22:"prev",23:"next",108:"toggle"},mode:"follow",hand:"B",last:null,rep:true,judge:"strict",lib:"song",lastSong:null,lastBook:null};
+let CFG={keyOps:true,map:{21:"restart",22:"prev",23:"next",108:"toggle"},mode:"follow",hand:"B",last:null,rep:true,judge:"strict",lib:"song",sort:"name",lastSong:null,lastBook:null};
 try{const c=JSON.parse(localStorage.getItem("pp-cfg")||"null");if(c)CFG=Object.assign(CFG,c,{map:Object.assign(CFG.map,c.map||{})})}catch(e){}
 const saveCfg=()=>{try{localStorage.setItem("pp-cfg",JSON.stringify(CFG))}catch(e){}};
 
@@ -393,7 +394,11 @@ let CAT={},PASS="";try{PASS=localStorage.getItem("pp-pass")||""}catch(e){}
 const getTxt=async u=>{const r=await fetch(u+"?t="+Date.now());if(!r.ok)throw new Error("HTTP "+r.status+" "+r.url);return r.text()};
 /* 楽譜に書かれた拍子：曲id → "4/4"、途中で変わる曲は [[小節(0から),"3/4"],…] */
 let METERS={};
+/* 曲の難易度：曲id → [段階 1（やさしい）〜10（難しい）, 並べ替え用の細かい値]。楽譜から計算した目安。教本には付けない */
+let LEVELS={};
+const lvOf=id=>(LEVELS[id]||[])[0];
 async function loadCatalog(){try{METERS=JSON.parse(await getTxt("songs/meters.json"))}catch(e){}
+  try{LEVELS=JSON.parse(await getTxt("songs/levels.json"))}catch(e){}
   try{const c=JSON.parse(await getTxt("songs/catalog.json"));CAT={};for(const x of c.songs)CAT[x.id]=x}catch(e){}}
 /* 装飾音（全曲ぶんを1つのファイルに。曲id → [[種類,小節(0から),拍,手(0=右 1=左),…],…]）
    g=前打音 [[同時に弾く音],…]（弾く順）、t=トリル・p=プラルトリラーやモルデント（主な音,となりの音）、
@@ -441,7 +446,12 @@ async function refreshList(){
   if(book){const ids=new Set(LIST.map(x=>x.id));LIST=[];
     for(const [b,name] of BOOKS){const its=bookItems(b).filter(c=>ids.has(c.id));if(!its.length)continue;const og=document.createElement("optgroup");og.label=name;
       for(const c of its){const t=(pieceOk(c.id)?"✓ ":"")+c.title;og.appendChild(new Option(t,c.id));LIST.push({id:c.id,title:c.title})}sel.appendChild(og)}}
-  else{LIST.sort((a,b)=>a.title.localeCompare(b.title,"ja"));for(const s of LIST)sel.add(new Option(s.title,s.id))}
+  else{LIST.sort((a,b)=>a.title.localeCompare(b.title,"ja"));const by=CFG.sort,opt=s=>new Option(s.title+(lvOf(s.id)?`（難易度${lvOf(s.id)}）`:""),s.id);
+    if(by==="easy"||by==="hard"){const k=by==="easy"?1:-1;let og=null,cur;
+      LIST.sort((a,b)=>{const x=LEVELS[a.id],y=LEVELS[b.id];return x&&y?k*(x[1]-y[1]):x?-1:y?1:0}); /* 難易度の無い曲は最後 */
+      for(const s of LIST){const l=lvOf(s.id);if(!og||l!==cur){cur=l;og=document.createElement("optgroup");og.label=l?"難易度"+l+(l===1?"（やさしい）":l===10?"（難しい）":""):"難易度なし";sel.appendChild(og)}og.appendChild(opt(s))}}
+    else for(const s of LIST)sel.add(opt(s))}
+  $("sort").hidden=book||!Object.keys(LEVELS).length;$("sort").value=CFG.sort;
   if(!LIST.length)sel.add(new Option(book?"教本がありません（合言葉を入れて読み込んでください）":"曲がありません",""));}
 const openAdd=()=>{try{$("pass").value=localStorage.getItem("pp-pass")||""}catch(e){}$("addmsg").textContent="";$("addov").hidden=false};
 $("add").onclick=openAdd;$("pickfile").onclick=()=>$("file").click();$("addclose").onclick=()=>{$("addov").hidden=true};
@@ -564,6 +574,8 @@ $("to").onchange=()=>{stopAll();setRange(Math.min(+$("from").value,+$("to").valu
 $("sect").onchange=()=>{const v=$("sect").value;if(!v)return;const [a,b]=v.split("-").map(Number);stopAll();tapState=0;setRange(a,b);scrollToRow(rowOf[a-1],true)};
 $("whole").onclick=()=>{stopAll();tapState=0;setRange(1,N)};
 $("song").onchange=()=>choose($("song").value);
+$("sort").onchange=async()=>{CFG.sort=$("sort").value;saveCfg();await refreshList();if(S)$("song").value=baseOf(S.id);
+  if(CFG.sort!=="name")say("難易度は1（やさしい）〜10（難しい）です。元のテンポで弾く時の目安を、楽譜から計算しています。")};
 
 /* ---------- 位置の表示 ---------- */
 let cursor=null,cursor2=null,nextTag=null,nowTag=null,curRow=-1,nowM=-1,nextM=-1;
