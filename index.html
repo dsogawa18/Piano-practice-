@@ -27,6 +27,19 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 .seg button:last-child{border-right:0}
 .seg button[aria-pressed=true]{background:var(--ink);color:#fff;font-weight:700}
 #song{font-weight:700;font-size:17px;max-width:28vw}
+#songb{font-weight:700;font-size:17px;max-width:28vw;min-width:0;text-align:left}
+#songb span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#songb span::after{content:" ▾";color:var(--sub)}
+/* 曲の時は「曲の一覧」のボタンから選ぶ。選択欄は中身だけ使うので見えなくする */
+#song.off{position:absolute;opacity:0;pointer-events:none;width:1px;min-height:0;height:1px;padding:0;border:0}
+#listov .sheet{height:90vh;overflow:hidden}
+.lhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#listbody{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch}
+#listbody h3{margin:12px 2px 6px;font-size:14px;color:var(--sub)}#listbody h3:first-child{margin-top:0}
+#listbody p{margin:0 2px 10px;font-size:13px;color:var(--sub)}
+#listbody button{display:flex;width:100%;align-items:center;gap:12px;text-align:left;margin-bottom:6px;padding:8px 14px}
+#listbody button b{flex:1;font-weight:500}#listbody button i{flex:none;font-style:normal;font-size:13px;color:var(--sub)}
+#listbody button[aria-current=true]{border:2px solid var(--ink)}#listbody button[aria-current=true] b{font-weight:700}
 #tbm:not([hidden])+#testb+#kbb{margin-left:0!important}
 #sect{max-width:220px}
 #midi{display:inline-flex;align-items:center;gap:6px;font-size:14px;margin-left:auto}
@@ -165,12 +178,12 @@ aside h2{margin:0;font-size:17px}
   .top{gap:8px}.top button{padding:0 11px}#go{min-width:0}
   #midit{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
-@media (max-width:600px){.lab{display:none}.bar{padding:6px 10px;gap:6px}#song{max-width:40vw}}
+@media (max-width:600px){.lab{display:none}.bar{padding:6px 10px;gap:6px}#song,#songb{max-width:40vw}}
 @media (max-height:520px) and (orientation:landscape){
   .bar{flex-wrap:nowrap;overflow-x:auto;padding:4px 10px;gap:6px}
   .bar>*{flex:none}
   button,select{min-height:38px;padding:0 10px;font-size:14px}
-  #song{font-size:15px;max-width:190px}
+  #song,#songb{font-size:15px;max-width:190px}
   #go{order:-1;min-width:0}
   #midi{font-size:12px}
   #midi{margin-left:0}
@@ -193,8 +206,8 @@ aside h2{margin:0;font-size:17px}
     <button data-l="song" aria-pressed="true">曲</button>
     <button data-l="book" aria-pressed="false">教本</button>
   </div>
+  <button id="songb" aria-haspopup="dialog" hidden><span></span></button>
   <select id="song" aria-label="曲"></select>
-  <select id="sort" aria-label="曲の並び順" hidden><option value="name">名前順</option><option value="easy">やさしい順</option><option value="hard">難しい順</option></select>
   <div class="seg" id="rhy" role="group" aria-label="リズム" hidden>
     <button data-r="">そのまま</button><button data-r="dot">付点</button><button data-r="rdot">逆付点</button>
   </div>
@@ -281,6 +294,13 @@ aside h2{margin:0;font-size:17px}
     <h2>次の練習</h2>
     <div class="menu" id="nextbody" style="display:flex;flex-direction:column;gap:10px"></div>
     <button class="pri" id="nextclose">閉じる</button>
+  </div>
+</div>
+<div class="ov" id="listov" hidden>
+  <div class="sheet" role="dialog" aria-label="曲の一覧">
+    <div class="lhead"><h2>曲の一覧</h2><div class="seg" id="sort" role="group" aria-label="並び順"><button data-o="name">五十音順</button><button data-o="level">難易度順</button></div></div>
+    <div id="listbody"></div>
+    <button class="pri" id="listclose">閉じる</button>
   </div>
 </div>
 <div class="ov" id="sumov" hidden>
@@ -397,7 +417,7 @@ let CAT={},PASS="";try{PASS=localStorage.getItem("pp-pass")||""}catch(e){}
 const getTxt=async u=>{const r=await fetch(u+"?t="+Date.now());if(!r.ok)throw new Error("HTTP "+r.status+" "+r.url);return r.text()};
 /* 楽譜に書かれた拍子：曲id → "4/4"、途中で変わる曲は [[小節(0から),"3/4"],…] */
 let METERS={};
-/* 曲の難易度：曲id → [段階 1（やさしい）〜10（難しい）, 並べ替え用の細かい値]。楽譜から計算した目安。教本には付けない */
+/* 曲の難易度：曲id → [段階 1（やさしい）〜10（難しい）, 並べ替え用の細かい値, よみ（漢字などの曲名を五十音順に並べるため）]。楽譜から計算した目安。教本には付けない */
 let LEVELS={};
 const lvOf=id=>(LEVELS[id]||[])[0];
 async function loadCatalog(){try{METERS=JSON.parse(await getTxt("songs/meters.json"))}catch(e){}
@@ -449,12 +469,8 @@ async function refreshList(){
   if(book){const ids=new Set(LIST.map(x=>x.id));LIST=[];
     for(const [b,name] of BOOKS){const its=bookItems(b).filter(c=>ids.has(c.id));if(!its.length)continue;const og=document.createElement("optgroup");og.label=name;
       for(const c of its){const t=(pieceOk(c.id)?"✓ ":"")+c.title;og.appendChild(new Option(t,c.id));LIST.push({id:c.id,title:c.title})}sel.appendChild(og)}}
-  else{LIST.sort((a,b)=>a.title.localeCompare(b.title,"ja"));const by=CFG.sort,opt=s=>new Option(s.title+(lvOf(s.id)?`（難易度${lvOf(s.id)}）`:""),s.id);
-    if(by==="easy"||by==="hard"){const k=by==="easy"?1:-1;let og=null,cur;
-      LIST.sort((a,b)=>{const x=LEVELS[a.id],y=LEVELS[b.id];return x&&y?k*(x[1]-y[1]):x?-1:y?1:0}); /* 難易度の無い曲は最後 */
-      for(const s of LIST){const l=lvOf(s.id);if(!og||l!==cur){cur=l;og=document.createElement("optgroup");og.label=l?"難易度"+l+(l===1?"（やさしい）":l===10?"（難しい）":""):"難易度なし";sel.appendChild(og)}og.appendChild(opt(s))}}
-    else for(const s of LIST)sel.add(opt(s))}
-  $("sort").hidden=book||!Object.keys(LEVELS).length;$("sort").value=CFG.sort;
+  else{const y=s=>(LEVELS[s.id]||[])[2]||s.title;LIST.sort((a,b)=>y(a).localeCompare(y(b),"ja")||a.title.localeCompare(b.title,"ja"));for(const s of LIST)sel.add(new Option(s.title,s.id))}
+  sel.classList.toggle("off",!book);sel.tabIndex=book?0:-1;$("songb").hidden=book;songBtn();
   if(!LIST.length)sel.add(new Option(book?"教本がありません（合言葉を入れて読み込んでください）":"曲がありません",""));}
 const openAdd=()=>{try{$("pass").value=localStorage.getItem("pp-pass")||""}catch(e){}$("addmsg").textContent="";$("addov").hidden=false};
 $("add").onclick=openAdd;$("pickfile").onclick=()=>$("file").click();$("addclose").onclick=()=>{$("addov").hidden=true};
@@ -505,7 +521,7 @@ async function choose(id){
   const d=id&&await getSong(id);
   if(!d){showWelcome();return}
   await ornReady();
-  S=d;N=S.M.length;try{FLATM=keySides()}catch(e){FLATM=[]}CFG.last=id;if(isBook(id))CFG.lastBook=id;else CFG.lastSong=id;saveCfg();$("song").value=baseOf(id);rhyUI();
+  S=d;N=S.M.length;try{FLATM=keySides()}catch(e){FLATM=[]}CFG.last=id;if(isBook(id))CFG.lastBook=id;else CFG.lastSong=id;saveCfg();$("song").value=baseOf(id);songBtn();rhyUI();
   urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
   const imgURL={};for(const [src] of S.pages){const u=S.images&&S.images[src];if(u)imgURL[src]=u}
   /* 段（システム）ごとに分ける */
@@ -577,8 +593,19 @@ $("to").onchange=()=>{stopAll();setRange(Math.min(+$("from").value,+$("to").valu
 $("sect").onchange=()=>{const v=$("sect").value;if(!v)return;const [a,b]=v.split("-").map(Number);stopAll();tapState=0;setRange(a,b);scrollToRow(rowOf[a-1],true)};
 $("whole").onclick=()=>{stopAll();tapState=0;setRange(1,N)};
 $("song").onchange=()=>choose($("song").value);
-$("sort").onchange=async()=>{CFG.sort=$("sort").value;saveCfg();await refreshList();if(S)$("song").value=baseOf(S.id);
-  if(CFG.sort!=="name")say("難易度は1（やさしい）〜10（難しい）です。元のテンポで弾く時の目安を、楽譜から計算しています。")};
+/* 曲の一覧（曲の時だけ）：五十音順と難易度順を切り替えて選ぶ。難易度を出すのはこの画面だけ */
+function songBtn(){$("songb").firstElementChild.textContent=S&&!isBook(S.id)?S.title:"曲を選ぶ"}
+function drawList(){const lvl=CFG.sort==="level",box=$("listbody");pressSeg("sort","o",lvl?"level":"name");
+  const row=s=>`<button data-id="${esc(s.id)}"${S&&S.id===s.id?' aria-current="true"':""}><b>${esc(s.title)}</b>${lvOf(s.id)?`<i>難易度 ${lvOf(s.id)}</i>`:""}</button>`;
+  let h=LIST.some(s=>lvOf(s.id))?"<p>難易度は1（やさしい）〜10（難しい）です。元のテンポで弾く時の目安を、楽譜から計算しています。</p>":"";
+  if(!LIST.length)h="<p>曲がありません。「曲を追加」から読み込んでください。</p>";
+  else if(lvl){let cur;for(const s of LIST.slice().sort((a,b)=>((LEVELS[a.id]||[])[1]||99)-((LEVELS[b.id]||[])[1]||99))){const l=lvOf(s.id)||0;if(l!==cur){cur=l;h+=`<h3>${l?"難易度 "+l:"難易度なし"}</h3>`}h+=row(s)}}
+  else h+=LIST.map(row).join("");
+  box.innerHTML=h;box.querySelectorAll("button").forEach(b=>b.onclick=()=>{$("listov").hidden=true;if(!S||b.dataset.id!==S.id)choose(b.dataset.id)})}
+$("songb").onclick=()=>{drawList();$("listov").hidden=false;const c=$("listbody").querySelector("[aria-current]");if(c)c.scrollIntoView({block:"center"});else $("listbody").scrollTop=0};
+$("sort").querySelectorAll("button").forEach(b=>b.onclick=()=>{CFG.sort=b.dataset.o;saveCfg();drawList();$("listbody").scrollTop=0});
+$("listclose").onclick=()=>{$("listov").hidden=true};
+$("listov").onclick=e=>{if(e.target===$("listov"))$("listov").hidden=true};
 
 /* ---------- 位置の表示 ---------- */
 let cursor=null,cursor2=null,nextTag=null,nowTag=null,curRow=-1,nowM=-1,nextM=-1;
