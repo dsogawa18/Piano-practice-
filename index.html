@@ -137,6 +137,8 @@ aside h2{margin:0;font-size:17px}
 .chart button i{display:block;width:72%;max-width:44px;border-radius:4px 4px 0 0;background:#2f6fd0}
 .chart.pick button:not([aria-pressed=true]) i{opacity:.35}
 .chart button[aria-pressed=true]{background:rgba(47,111,208,.08)}
+.chart button i.f{background:#d9762b}.chart button i.f+i{border-radius:0;margin-top:2px}
+.bk .pbar .f{background:#d9762b;margin-left:2px}
 .chart button span{font-size:12px;line-height:1.4;white-space:nowrap}
 .axis{display:flex;gap:2px;margin-right:52px;font-size:12px;color:var(--sub)}
 .axis span{flex:1;min-width:0;display:flex;justify-content:center;text-align:center;white-space:nowrap}
@@ -632,9 +634,9 @@ function featG(){const last={},hist={R:[],L:[]};
         if(same&&iv.every(x=>Math.abs(x)>=3&&Math.abs(x)<=5))f.push("arp");if(same&&iv.every(x=>Math.abs(x)>=1&&Math.abs(x)<=2))f.push("scale")}
       last[h]={t:g.bt,r:ref};g.F[h]=f}}}
 let LOG={p:{},f:{},tests:{}};try{const x=JSON.parse(localStorage.getItem("pp-log")||"null");if(x)LOG=Object.assign(LOG,x)}catch(e){}
-/* 日ごと・曲ごとの練習：LOG.d[日][曲]=[練習した秒数, 通した回数]（最近800日分）。
+/* 日ごと・曲ごとの練習：LOG.d[日][曲]=[練習した秒数, 通した回数, 自由に弾いた秒数（あれば）]（最近800日分）。
    この記録が無かった頃の分は、残っている「練習1回分」の記録（LOG.ss）から作る */
-const DAYS=800;
+const DAYS=800,SSMAX=400;
 const daysOf=L=>{if(L.d)return L.d;const D={};for(const x of (L.ss||[])){if(!x.sec&&!x.n)continue;const y=D[x.d]=D[x.d]||{},e=y[x.id]=y[x.id]||[0,0];e[0]+=x.sec||0;e[1]+=x.n||0}return D};
 LOG.d=daysOf(LOG);
 function dayAdd(id,sec,n){const d=today(),y=LOG.d[d]||(LOG.d[d]={}),e=y[id]||(y[id]=[0,0]);e[0]+=sec;e[1]+=n;
@@ -656,11 +658,11 @@ async function syncKeys(){if(!PASS||!window.crypto||!crypto.subtle)return false;
   SY.pass=PASS;return true}
 /* 2つの記録を合わせる：回数や時間は大きい方、弾いた小節は両方、テストは合格を優先 */
 function mergeLog(A,B){const o=JSON.parse(JSON.stringify(A||{}));o.p=o.p||{};o.f=o.f||{};o.tests=o.tests||{};o.d=daysOf(o);if(!B)return o;
-  for(const [d,b] of Object.entries(daysOf(B))){const x=o.d[d]=o.d[d]||{};for(const [id,v] of Object.entries(b)){const y=x[id]||[0,0];x[id]=[Math.max(y[0],v[0]),Math.max(y[1],v[1])]}}
+  for(const [d,b] of Object.entries(daysOf(B))){const x=o.d[d]=o.d[d]||{};for(const [id,v] of Object.entries(b)){const y=x[id]||[0,0];x[id]=[Math.max(y[0],v[0]),Math.max(y[1],v[1])];const fr=Math.max(y[2]||0,v[2]||0);if(fr)x[id][2]=fr}}
   {const ks=Object.keys(o.d).sort();while(ks.length>DAYS)delete o.d[ks.shift()]}
   for(const [id,q] of Object.entries(B.p||{})){const P=o.p[id];if(!P){o.p[id]=JSON.parse(JSON.stringify(q));continue}
     if(q.hm&&(!P.hm||(q.t||0)>(P.t||0)))P.hm=q.hm;
-    P.n=Math.max(P.n||0,q.n||0);P.t=Math.max(P.t||0,q.t||0);P.sec=Math.max(P.sec||0,q.sec||0);
+    P.n=Math.max(P.n||0,q.n||0);P.t=Math.max(P.t||0,q.t||0);P.sec=Math.max(P.sec||0,q.sec||0);if(P.fr||q.fr)P.fr=Math.max(P.fr||0,q.fr||0);
     const a=P.cov||"",b=q.cov||"";let c="";for(let i=0;i<Math.max(a.length,b.length);i++)c+=(a[i]==="1"||b[i]==="1")?"1":"0";P.cov=c;
     P.ed=P.ed||{};for(const [d,e] of Object.entries(q.ed||{})){const x=P.ed[d]=P.ed[d]||{};for(const [m,k] of Object.entries(e))x[m]=Math.max(x[m]||0,k)}
     const ks=Object.keys(P.ed).sort();while(ks.length>7)delete P.ed[ks.shift()];
@@ -670,7 +672,7 @@ function mergeLog(A,B){const o=JSON.parse(JSON.stringify(A||{}));o.p=o.p||{};o.f
   for(const [d,b] of Object.entries(B.f||{})){const x=o.f[d]=o.f[d]||{};for(const [f,v] of Object.entries(b)){const y=x[f]||[0,0];x[f]=[Math.max(y[0],v[0]),Math.max(y[1],v[1])]}}
   {const ks=Object.keys(o.f).sort();while(ks.length>30)delete o.f[ks.shift()]}
   if(B.ss){const by={};for(const x of (o.ss||[]).concat(B.ss)){const y=by[x.ts];by[x.ts]=!y||((x.sec||0)>=(y.sec||0)&&(x.n||0)>=(y.n||0))?x:y}
-    o.ss=Object.values(by).sort((a,b)=>a.ts-b.ts).slice(-60)}
+    o.ss=Object.values(by).sort((a,b)=>a.ts-b.ts).slice(-SSMAX)}
   for(const [id,q] of Object.entries(B.tests||{})){const T=o.tests[id];if(!T){o.tests[id]=JSON.parse(JSON.stringify(q));continue}
     const seen=new Set((T.hist||[]).map(h=>JSON.stringify(h)));T.hist=(T.hist||[]).concat((q.hist||[]).filter(h=>!seen.has(JSON.stringify(h))));
     T.hist.sort((x,y)=>x.d<y.d?-1:x.d>y.d?1:0);while(T.hist.length>10)T.hist.shift();
@@ -702,7 +704,15 @@ async function ghWrite(sha,retry){const path="log/"+SY.id+".json";const body=JSO
   if(!retry&&r.status===409){const x=await ghRead();merge(x.remote);return ghWrite(x.sha,true)}
   throw ghErr(r,"書き込み")}
 function merge(remote){const before=JSON.stringify(LOG),merged=mergeLog(LOG,remote),after=JSON.stringify(merged);
-  if(after!==before){LOG=Object.assign({p:{},f:{},tests:{}},merged);try{localStorage.setItem("pp-log",after)}catch(x){}}return after!==before}
+  if(after!==before){LOG=Object.assign({p:{},f:{},tests:{}},merged);try{localStorage.setItem("pp-log",after)}catch(x){}
+    if(SS)SS=(LOG.ss||[]).find(x=>x.ts===SS.ts)||SS} /* 練習中に合わせた時は、続きを新しい方の記録に書く */
+  return after!==before}
+/* 2026-12-22 までの日ごとの記録の補い：以前は「練習1回分」を60回までしか残しておらず、多く弾いた日は一部が欠けていた。
+   同期の履歴から数え直した日ごとの時間と回数（合言葉で暗号化した log-fix.json）を1度だけ合わせる。最後の日は、履歴より後に弾いた分を足す */
+async function logFix(){try{if(localStorage.getItem("pp-fix"))return false;const r=await fetch("log-fix.json");if(!r.ok)return false;const e=await r.json();let F;
+    try{F=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},SY.key,b64(e.data))))}catch(x){return false}
+    const y=F.d[F.day];for(const x of (LOG.ss||[]))if(x.d===F.day&&x.ts>F.cut&&(x.sec||x.n)){const v=y[x.id]=y[x.id]||[0,0];v[0]+=x.sec||0;v[1]+=x.n||0}
+    const ch=merge({d:F.d,ss:F.ss});localStorage.setItem("pp-fix","1");return ch}catch(e){return false}}
 /* 表示は「実際に何が起きたか」をそのまま書く：保存先にある記録の時刻を出す */
 const okSay=()=>{SY.last=Date.now();
   if(GHT)syncSay("この端末の記録を保存先に送りました（保存先の記録："+hhmm(SY.at||SY.last)+"時点）");
@@ -714,7 +724,7 @@ async function syncPush(){if(!await syncKeys())return;clearTimeout(SY.timer);SY.
   const x=await ghRead();const ch=merge(x.remote);await ghWrite(x.sha);okSay();if(ch)afterSync()}
 /* 置き場所の記録を取ってきて、この端末の記録と合わせる。この端末にしか無い記録があれば（書ける端末なら）置き場所にも書く */
 async function syncPull(){if(!await syncKeys())return false;
-  const x=await ghRead();SY.at=x.at;SY.has=!!x.remote;const ch=merge(x.remote);
+  const x=await ghRead();SY.at=x.at;SY.has=!!x.remote;const m1=merge(x.remote),m2=await logFix(),ch=m1||m2;
   const rs=x.remote?JSON.stringify(mergeLog(x.remote,null)):"";
   if(GHT&&(!x.remote||JSON.stringify(mergeLog(x.remote,LOG))!==rs))await ghWrite(x.sha);else SY.lastHash=JSON.stringify(LOG);
   okSay();return ch}
@@ -723,7 +733,7 @@ function syncRun(fn){if(!PASS)return Promise.resolve(false);if(SY.busy)return SY
 /* 練習中は書き込みを3分にまとめる。練習を止めた時・画面を閉じた時はすぐ書く */
 function syncDirty(){SY.dirty=true;if(!SY.timer)SY.timer=setTimeout(()=>{SY.timer=0;if(SY.dirty)syncRun(syncPush)},180000)}
 const syncNow=()=>{if(SY.dirty)syncRun(syncPush)};
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")syncNow();else syncRun(syncPull).then(ch=>{if(ch)afterSync()})});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){freeFlush();syncNow()}else syncRun(syncPull).then(ch=>{if(ch)afterSync()})});
 window.addEventListener("pagehide",syncNow);
 $("syncb").onclick=()=>{if(!PASS){syncSay("この端末にはまだ合言葉が入っていません。「曲を追加」で合言葉を入れると同期が始まります。");return}
   syncSay("同期しています…");syncRun(async()=>{SY.lastHash="";const ch=await syncPull();if(ch)afterSync();return ch})};
@@ -769,10 +779,10 @@ function logMeas(){const P=lp();if(!P||isBook(S.id))return;const ms=msOf(P,S.id)
 /* 指摘の種類ごとに、曲ごと小節ごとの回数（最近14日分）：r=リズム b=拍のずれ s=短すぎ l=伸ばしすぎ st=止まり */
 function logIss(m,k){const P=lp();if(!P)return;const d=today();P.is=P.is||{};const x=P.is[d]||(P.is[d]={});const y=x[m]||(x[m]={});y[k]=(y[k]||0)+1;
   const ks=Object.keys(P.is).sort();while(ks.length>14)delete P.is[ks.shift()];if(SS)SS[k]=(SS[k]||0)+1;saveLog()}
-/* 練習の1回分（開始〜止めるまで）の記録。新しい60回分 */
+/* 練習の1回分（開始〜止めるまで）の記録。新しい SSMAX 回分 */
 let SS=null;
 const modeName=()=>testing?"テスト":mode==="tempo"?"テンポで":CFG.judge==="loose"?"弾いた所で・ゆるめ":"弾いた所で・厳しめ";
-function ssStart(){if(!S)return;SS={v:1,ts:Date.now(),d:today(),id:S.id,md:modeName(),h:CFG.hand,m0:from,m1:to,n:0,sec:0,e:0};LOG.ss=LOG.ss||[];LOG.ss.push(SS);while(LOG.ss.length>60)LOG.ss.shift();
+function ssStart(){if(!S)return;SS={v:1,ts:Date.now(),d:today(),id:S.id,md:modeName(),h:CFG.hand,m0:from,m1:to,n:0,sec:0,e:0};LOG.ss=LOG.ss||[];LOG.ss.push(SS);while(LOG.ss.length>SSMAX)LOG.ss.shift();
   /* 小節ごとに、どちらの手の音があるか（1=右手 2=左手 3=両手 0=休み）。曲ごとの進み具合を、楽譜を開かずに出すため */
   if(!isBook(S.id))lp().hm=S.N.map(a=>(a.some(n=>!n[4]&&n[3]===0)?1:0)+(a.some(n=>!n[4]&&n[3]===1)?2:0)).join("")}
 /* 練習した時間：音を弾いた間隔を足していく。止めずに席を離れた時間が入らないよう、1回の間隔は1分までとして数える */
@@ -780,6 +790,12 @@ const IDLE=60;
 let actT=0,act=0;
 function actTick(){if(!practicing)return;const t=now();act+=Math.min(IDLE,Math.max(0,t-actT));actT=t;if(act>=15){actFlush();saveLog()}}
 function actFlush(){const s=Math.round(act),P=lp();if(!P||s<1)return;act-=s;P.sec=(P.sec||0)+s;if(SS)SS.sec+=s;dayAdd(S.id,s,0)}
+/* 自由に弾いた時間：「練習開始」を押していない間に弾いた分。画面で選んでいる曲の分として、練習とは分けて数える。
+   止めた印が無いので、1分より長く間があいたら、そこで一度終わったと見て、その間は数えない */
+let frT=0,fr=0;
+function freeTick(){if(!S)return;const t=now();if(frT&&t-frT<=IDLE)fr+=t-frT;frT=t;if(fr>=15)freeFlush()}
+function freeFlush(){const s=Math.round(fr),P=lp();if(!P||s<1)return;fr-=s;P.fr=(P.fr||0)+s;dayAdd(S.id,0,0);const e=LOG.d[today()][S.id];e[2]=(e[2]||0)+s;saveLog()}
+const freeEnd=()=>{freeFlush();frT=fr=0};
 
 /* ---------- 練習の状態 ---------- */
 let practicing=false,mode=CFG.mode,gi=0,pass=1,waiting=false,t0=0,raf=0,rec=null,lastDone=0,firstHit=null,syncIdx=0;
@@ -796,7 +812,7 @@ function addMark(m,x,kind,text,ph){const r=markG[rowOf[m]];if(!r)return;const k=
 function startPractice(){
   if(!S){say("先に曲を読み込んでください。");return}
   if(!G.length){say("この区間には弾く音がありません。");return}
-  stopDemo();build();clearMarks();practicing=true;pass=1;errStat={};rhStat={};actT=now();act=0;ssStart();resetPass(0);
+  freeEnd();stopDemo();build();clearMarks();practicing=true;pass=1;errStat={};rhStat={};actT=now();act=0;ssStart();resetPass(0);
   $("go").textContent="■ 練習を止める";$("go").classList.add("on");
 }
 function resetPass(startIdx){
@@ -1036,7 +1052,7 @@ const pedalAt=(a,b)=>PED.iv.some(([s,e])=>s<b&&(e==null||e>a));
 function noteOn(p,t){
   {const a=now();if(lastOn[p]!=null&&a-lastOn[p]<.05)return;lastOn[p]=a} /* 届いた時刻で比べる（入力ごとに時刻の基準が違っても重なりを見落とさない） */
   if(CFG.keyOps&&CFG.map[p]&&CFG.map[p]!=="none"){doAct(CFG.map[p]);return}
-  if(!practicing)return;
+  if(!practicing){freeTick();return}
   actTick();
   if(mode==="tempo")tempoNote(p,t);else followNote(p,t)}
 function doAct(a){
@@ -1118,7 +1134,7 @@ function dtick(){if(!demoOn)return;const st=ctx.currentTime-dt0;if(st>total+.3){
 function stopDemo(){if(!demoOn)return;demoOn=demoB=false;clearInterval(dtimer);cancelAnimationFrame(draf);$("demo").textContent="▶ お手本";
   const t=ctx.currentTime;for(const v of live){try{v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,.05);v.s.stop(t+.3)}catch(e){}}showIdle()}
 $("demo").onclick=()=>demoOn?stopDemo():startDemo();
-function stopAll(){stopPractice();stopDemo()}
+function stopAll(){if(!practicing)freeEnd();stopPractice();stopDemo()}
 
 /* ---------- メトロノーム ---------- */
 /* 速さは「曲の最初のテンポが♩＝いくつか」で曲ごとに覚える（CFG.mt[id].b）。途中でテンポが変わる曲は同じ割合で変わり、画面には選んだ区間の始めの速さを出す。
@@ -1364,14 +1380,15 @@ const SUM={tab:"time",span:"w",sel:null,days:14};
 const durT=s=>{const m=Math.round(s/60);return s<=0?"0分":m<1?"1分未満":m<60?m+"分":Math.floor(m/60)+"時間"+(m%60?m%60+"分":"")};
 const YB="日月火水木金土",mdw=d=>md(d)+"（"+YB[new Date(d+"T00:00").getDay()]+"）";
 const dayBack=n=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-n);return today(d)};
-const daySec=d=>Object.values(LOG.d[d]||{}).reduce((a,e)=>a+e[0],0);
+const dayFree=d=>Object.values(LOG.d[d]||{}).reduce((a,e)=>a+(e[2]||0),0),daySec=d=>Object.values(LOG.d[d]||{}).reduce((a,e)=>a+e[0],0)+dayFree(d);
+const splitT=(p,f)=>f?`${p?`練習 ${durT(p)}・`:""}自由 ${durT(f)}`:"";
 /* グラフの棒：1日1本（最近7日・30日）か、1か月1本（最近12か月） */
 function sumBars(){if(SUM.span!=="y"){const n=SUM.span==="w"?7:30;
-    return Array.from({length:n},(_,i)=>{const back=n-1-i,d=dayBack(back);return {k:d,name:mdw(d),ax:n===7?md(d)+"<br>"+(back?YB[new Date(d+"T00:00").getDay()]:"今日"):back%7===0?(back?md(d):"今日"):"",days:LOG.d[d]?[d]:[],sec:daySec(d)}})}
+    return Array.from({length:n},(_,i)=>{const back=n-1-i,d=dayBack(back);return {k:d,name:mdw(d),ax:n===7?md(d)+"<br>"+(back?YB[new Date(d+"T00:00").getDay()]:"今日"):back%7===0?(back?md(d):"今日"):"",days:LOG.d[d]?[d]:[],sec:daySec(d),fr:dayFree(d)}})}
   const t=new Date();return Array.from({length:12},(_,i)=>{const m=new Date(t.getFullYear(),t.getMonth()-11+i,1),k=today(m).slice(0,7),days=Object.keys(LOG.d).filter(d=>d.startsWith(k));
-    return {k,name:`${m.getFullYear()}年${m.getMonth()+1}月`,ax:(m.getMonth()+1)+(innerWidth>=600?"月":""),days,sec:days.reduce((a,d)=>a+daySec(d),0)}})}
+    return {k,name:`${m.getFullYear()}年${m.getMonth()+1}月`,ax:(m.getMonth()+1)+(innerWidth>=600?"月":""),days,sec:days.reduce((a,d)=>a+daySec(d),0),fr:days.reduce((a,d)=>a+dayFree(d),0)}})}
 function sumTime(){const D=Object.keys(LOG.d),since=k=>D.filter(d=>d>=k).reduce((a,d)=>a+daySec(d),0);
-  const total=Object.values(LOG.p).reduce((a,P)=>a+(P.sec||0),0),bars=sumBars(),sel=bars.find(b=>b.k===SUM.sel);
+  const total=Object.values(LOG.p).reduce((a,P)=>a+(P.sec||0)+(P.fr||0),0),bars=sumBars(),sel=bars.find(b=>b.k===SUM.sel);
   let h=`<div class="tiles"><div>今日<b>${durT(daySec(today()))}</b></div><div>今週（月曜から）<b>${durT(since(dayBack((new Date().getDay()+6)%7)))}</b></div><div>今月<b>${durT(since(today().slice(0,8)+"01"))}</b></div><div>これまでの合計<b>${durT(total)}</b></div></div>`;
   const SP={w:"最近7日",m:"最近30日",y:"最近12か月"};
   h+=`<div class="tabs sub" id="sumspan" style="margin:0">${Object.entries(SP).map(([k,t])=>`<button data-s="${k}" aria-pressed="${k===SUM.span}">${t}</button>`).join("")}</div>`;
@@ -1379,24 +1396,24 @@ function sumTime(){const D=Object.keys(LOG.d),since=k=>D.filter(d=>d>=k).reduce(
   const mx=Math.max(...bars.map(b=>b.sec))/60,top=[10,20,30,60,120,180,240,360,480].find(v=>v>=mx)||Math.ceil(mx/600)*600,H=146;
   const big=bars.reduce((a,b)=>b.sec>a.sec?b:a);
   const few=SUM.span==="w"||(SUM.span==="y"&&innerWidth>=600);
-  h+=`<div class="bkcard"><div class="chart${sel?" pick":""}">${[top,top/2].map(v=>`<div class="g" style="bottom:${(v/top*H).toFixed(1)}px;transform:translateY(100%)">${durT(v*60)}</div>`).join("")}`+
-    bars.map(b=>{const show=b.sec&&(few||b===sel||(!sel&&b===big));return `<button data-k="${b.k}" aria-pressed="${b===sel}" aria-label="${b.name} ${durT(b.sec)}">${show?`<span>${SUM.span==="y"&&b.sec>=3600?(b.sec/3600).toFixed(1)+"h":Math.max(1,Math.round(b.sec/60))+"分"}</span>`:""}<i style="height:${b.sec?Math.max(3,b.sec/60/top*H).toFixed(1):0}px"></i></button>`}).join("")+
+  h+=`<div class="bkcard">${bars.some(b=>b.fr)?`<div class="legend"><span style="--c:#2f6fd0">練習</span><span style="--c:#d9762b">自由に弾いた時間</span></div>`:""}<div class="chart${sel?" pick":""}">${[top,top/2].map(v=>`<div class="g" style="bottom:${(v/top*H).toFixed(1)}px;transform:translateY(100%)">${durT(v*60)}</div>`).join("")}`+
+    bars.map(b=>{const show=b.sec&&(few||b===sel||(!sel&&b===big));return `<button data-k="${b.k}" aria-pressed="${b===sel}" aria-label="${b.name} ${durT(b.sec)} ${splitT(b.sec-b.fr,b.fr)}">${show?`<span>${SUM.span==="y"&&b.sec>=3600?(b.sec/3600).toFixed(1)+"h":Math.max(1,Math.round(b.sec/60))+"分"}</span>`:""}${b.fr?`<i class="f" style="height:${Math.max(3,b.fr/60/top*H).toFixed(1)}px"></i>`:""}<i style="height:${b.sec>b.fr?Math.max(3,(b.sec-b.fr)/60/top*H).toFixed(1):0}px"></i></button>`}).join("")+
     `</div><div class="axis" aria-hidden="true">${bars.map(b=>`<span>${b.ax}</span>`).join("")}</div></div>`;
   /* 選んだ棒（無ければ期間ぜんぶ）の、曲ごとの時間 */
   const days=sel?sel.days:bars.flatMap(b=>b.days),by={};
-  for(const d of days)for(const [id,e] of Object.entries(LOG.d[d]||{})){const y=by[id]=by[id]||[0,0];y[0]+=e[0];y[1]+=e[1]}
-  const L=Object.entries(by).sort((a,b)=>b[1][0]-a[1][0]),sum=L.reduce((a,x)=>a+x[1][0],0),played=days.filter(d=>Object.keys(LOG.d[d]||{}).length).length;
-  h+=`<div class="bkcard"><div class="hd"><span>${sel?sel.name:SP[SUM.span]}の内訳</span><small>合計 ${durT(sum)}${sel&&SUM.span!=="y"?"":`・弾いた日 ${played}日`}</small></div>`;
-  if(!L.length)h+=`<p style="margin:6px 0">${sel?"この期間の練習の記録はありません。":"まだ練習の記録がありません。「練習開始」を押して弾くと、ここに時間がたまります。"}</p>`;
-  for(const [id,e] of L)h+=`<div class="trow"><div class="hd"><span>${esc(titleOf(id))}</span><b>${durT(e[0])}</b></div><div class="pbar"><i class="u" style="width:${L[0][1][0]?(100*e[0]/L[0][1][0]).toFixed(1):0}%"></i></div></div>`;
-  return h+`</div><p style="margin:0;font-size:13px;color:var(--sub)">${sel?"もう一度同じ棒を押すと、期間全体の内訳に戻ります。":"棒を押すと、その"+(SUM.span==="y"?"月":"日")+"の内訳が見られます。"}時間は「練習開始」から止めるまでに弾いていた分です（1分より長く手が止まった分は入りません）。</p>`}
+  for(const d of days)for(const [id,e] of Object.entries(LOG.d[d]||{})){const y=by[id]=by[id]||[0,0];y[0]+=e[0]+(e[2]||0);y[1]+=e[2]||0}
+  const L=Object.entries(by).sort((a,b)=>b[1][0]-a[1][0]),sum=L.reduce((a,x)=>a+x[1][0],0),free=L.reduce((a,x)=>a+x[1][1],0),played=days.filter(d=>Object.keys(LOG.d[d]||{}).length).length;
+  h+=`<div class="bkcard"><div class="hd"><span>${sel?sel.name:SP[SUM.span]}の内訳</span><small>合計 ${durT(sum)}${sel&&SUM.span!=="y"?"":`・弾いた日 ${played}日`}${free?"<br>"+splitT(sum-free,free):""}</small></div>`;
+  if(!L.length)h+=`<p style="margin:6px 0">${sel?"この期間の練習の記録はありません。":"まだ練習の記録がありません。ピアノを弾くと、ここに時間がたまります。"}</p>`;
+  for(const [id,e] of L)h+=`<div class="trow"><div class="hd"><span>${esc(titleOf(id))}</span><b>${durT(e[0])}</b></div><div class="pbar"><i class="u" style="width:${(100*(e[0]-e[1])/(L[0][1][0]||1)).toFixed(1)}%"></i>${e[1]?`<i class="f" style="width:${(100*e[1]/(L[0][1][0]||1)).toFixed(1)}%"></i>`:""}</div>${e[1]?`<small style="font-size:13px;color:var(--sub)">${splitT(e[0]-e[1],e[1])}</small>`:""}</div>`;
+  return h+`</div><p style="margin:0;font-size:13px;color:var(--sub)">${sel?"もう一度同じ棒を押すと、期間全体の内訳に戻ります。":"棒を押すと、その"+(SUM.span==="y"?"月":"日")+"の内訳が見られます。"}「練習」は「練習開始」から止めるまで、「自由に弾いた時間」はそれ以外で弾いた分です（1分より長く手が止まった分は入りません）。</p>`}
 function sumDays(){const T={};for(const [id,t] of Object.entries(LOG.tests))for(const x of (t.hist||[]))(T[x.d]=T[x.d]||[]).push({id,...x});
   const S0={};for(const x of (LOG.ss||[]))if(x.sec||x.n||x.e)(S0[x.d]=S0[x.d]||[]).push(x);
   const all=[...new Set([...Object.keys(LOG.d).filter(d=>Object.keys(LOG.d[d]).length),...Object.keys(T)])].sort().reverse();
   if(!all.length)return `<div class="srow"><p style="margin:0">まだ練習の記録がありません。「練習開始」を押して弾くと、ここに残ります。</p></div>`;
   let h="";
   for(const d of all.slice(0,SUM.days)){h+=`<div class="bkcard"><div class="hd"><span>${mdw(d)}${d===today()?" 今日":""}</span><small>${LOG.d[d]?"合計 "+durT(daySec(d)):""}</small></div>`;
-    for(const [id,e] of Object.entries(LOG.d[d]||{}).sort((a,b)=>b[1][0]-a[1][0]))h+=`<div class="trow"><div class="hd"><span>${esc(titleOf(id))}</span><small>通し ${e[1]}回・${durT(e[0])}</small></div></div>`;
+    for(const [id,e] of Object.entries(LOG.d[d]||{}).sort((a,b)=>b[1][0]+(b[1][2]||0)-a[1][0]-(a[1][2]||0)))h+=`<div class="trow"><div class="hd"><span>${esc(titleOf(id))}</span><small>${[e[0]||e[1]?`通し ${e[1]}回・${durT(e[0])}`:"",e[2]?"自由 "+durT(e[2]):""].filter(x=>x).join("・")}</small></div></div>`;
     for(const x of T[d]||[])h+=`<div class="trow"><div class="hd"><span>テスト：${esc(titleOf(x.id))}</span><small>♩=${x.bpm} ${x.ok?`<span class="ok">合格</span>`:"不合格"}</small></div></div>`;
     if(S0[d])h+=`<details style="padding:0"><summary style="font-weight:400;font-size:14px">1回ずつの記録（${S0[d].length}回）</summary>${S0[d].slice().reverse().map(x=>`<div class="trow" style="font-size:14px"><b>${new Date(x.ts).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})}</b> ${esc(titleOf(x.id))}<br><span style="color:var(--sub)">${x.m0===x.m1?x.m0:x.m0+"〜"+x.m1}小節・${HNM[x.h]||""}・${esc(x.md)}・通し ${x.n}回・${durT(x.sec||0)}・間違いと抜け ${x.e}回</span></div>`).join("")}</details>`;
     h+=`</div>`}
@@ -1411,10 +1428,10 @@ function handProg(id,P){const ms=msOf({...P},id),hm=P.hm||"",n=hm.length||(P.cov
       if(h==="B"){if(bits!==3)s=Math.max(s,st((bits===1?"R":"L")+m))}else if(b===2||(bits!==3&&b))s=Math.max(s,b);
       if(s===2)o.ok++;else if(s===1)o.on++}
     return o})}
-function sumSongs(){const ids=Object.keys(LOG.p).filter(id=>!isBook(id)&&(LOG.p[id].t||LOG.p[id].sec)).sort((a,b)=>(LOG.p[b].t||0)-(LOG.p[a].t||0));
+function sumSongs(){const ids=Object.keys(LOG.p).filter(id=>!isBook(id)&&(LOG.p[id].t||LOG.p[id].sec||LOG.p[id].fr)).sort((a,b)=>(LOG.p[b].t||0)-(LOG.p[a].t||0));
   let h=ids.length?`<div class="legend"><span style="--c:#2e9a52">弾けた（最近5回のうち4回が間違いなし）</span><span style="--c:#f0b429">練習中</span><span style="--c:#e6e4de">まだ</span></div>`:`<div class="srow"><p style="margin:0">まだ曲の練習の記録がありません。</p></div>`;
   for(const id of ids){const P=LOG.p[id];
-    h+=`<div class="bkcard"><div class="hd" style="align-items:center"><span>${esc(titleOf(id))}</span><button class="go" data-id="${esc(id)}" style="flex:none">開く</button></div><div style="font-size:13px;color:var(--sub);margin-bottom:4px">合計 ${durT(P.sec||0)}・通し ${P.n||0}回${P.t?`・最後 ${mdw(today(P.t))}`:""}${P.cov?`・弾いたことのある小節 ${[...P.cov].filter(x=>x==="1").length}／${P.cov.length}`:""}</div>`;
+    h+=`<div class="bkcard"><div class="hd" style="align-items:center"><span>${esc(titleOf(id))}</span><button class="go" data-id="${esc(id)}" style="flex:none">開く</button></div><div style="font-size:13px;color:var(--sub);margin-bottom:4px">合計 ${durT((P.sec||0)+(P.fr||0))}${P.fr?`（うち自由 ${durT(P.fr)}）`:""}・通し ${P.n||0}回${P.t?`・最後 ${mdw(today(P.t))}`:""}${P.cov?`・弾いたことのある小節 ${[...P.cov].filter(x=>x==="1").length}／${P.cov.length}`:""}</div>`;
     const HP=handProg(id,P);if(!HP.some(o=>o.ok||o.on))h+=`<p style="margin:0;font-size:13px;color:var(--sub)">右手・左手・両手ごとの出来は、次にこの曲を練習した時からたまります。</p>`;
     else for(const o of HP){if(!o.all)continue;h+=`<div class="hrow"><span>${HNM[o.h]}</span><div class="pbar"><i class="d" style="width:${(100*o.ok/o.all).toFixed(1)}%"></i><i class="p" style="width:${(100*o.on/o.all).toFixed(1)}%"></i></div><small>弾けた ${o.ok}・練習中 ${o.on}・全 ${o.all}小節</small></div>`}
     h+=`</div>`}
@@ -1504,7 +1521,7 @@ function logText(){const lim=new Date(Date.now()-14*864e5),limD=lim.getFullYear(
       out.push(`${md(x.d)} ${new Date(x.ts).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})} ${titleOf(x.id)} ${x.m0}–${x.m1}小節 ${HNM[x.h]||""} ${x.md} 通し${x.n}回 ${Math.max(1,Math.round((x.sec||0)/60))}分 間違い・抜け${x.e}回${k?"・"+k:""}`)}}
   const ids=Object.keys(LOG.p).filter(id=>(LOG.p[id].t||0)>=lim.getTime()).sort((a,b)=>(LOG.p[b].t||0)-(LOG.p[a].t||0));
   if(ids.length)out.push("","■ 曲ごと（間違い・抜けは最近7日、ほかは14日）");
-  for(const id of ids){const P=LOG.p[id];out.push(`${titleOf(id)}：通し${P.n||0}回・計${Math.round((P.sec||0)/60)}分・最後に弾いた日 ${md(today(P.t))}`);
+  for(const id of ids){const P=LOG.p[id];out.push(`${titleOf(id)}：通し${P.n||0}回・計${Math.round((P.sec||0)/60)}分${P.fr?`・自由に弾いた時間${Math.round(P.fr/60)}分`:""}・最後に弾いた日 ${md(today(P.t))}`);
     const top=c=>Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([m,k])=>`${+m+1}小節×${k}`).join("、");
     const ed={};for(const e of Object.values(P.ed||{}))for(const [m,k] of Object.entries(e))ed[m]=(ed[m]||0)+k;
     if(Object.keys(ed).length)out.push(`　間違い・抜け：${top(ed)}`);
