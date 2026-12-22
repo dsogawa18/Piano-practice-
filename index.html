@@ -994,6 +994,67 @@ function noteLengths(P,k0){const out=[],tn=now();
       else if(act-exp>=Math.max(.5*spb,.2))out.push({g,n,short:false,x:(act-exp)/spb})}}
   return out.sort((a,b)=>b.x-a.x)}
 
+/* ---------- 表現：ペダルと強弱（曲データに楽譜の記号 S.marks がある曲だけ） ----------
+   S.marks = {ped:[[小節,拍,終わりの小節,拍,(1=sim.)]], nop:[[小節,拍,小節,拍]]（no pedal）, dyn:[[小節,拍,"mf"]], hair:[[小節,拍,小節,拍,"<"|">"]]}
+   小節は0から。強さは鍵盤を押した強さ（ベロシティ）を、その人のその時の弾き方どうしで比べる（ピアノごとの差が出ないように） */
+const VEL=[];
+function velNote(p,t,v){VEL.push([p,t,v]);if(VEL.length>4000)VEL.splice(0,1000)}
+function velAt(p,t){for(let i=VEL.length-1;i>=0&&i>VEL.length-400;i--){const e=VEL[i];if(e[0]===p&&Math.abs(e[1]-t)<.03)return e[2]}return null}
+const DYNL={ppp:0,pp:1,p:2,mp:3,mf:4,f:5,ff:6,fff:7};
+const markWhere=(m,b)=>where({m,beat:b});
+function expressCheck(ph){const K=S&&S.marks;if(!K)return [];
+  /* 区間の中での拍の通し番号（くり返しがあっても順に数える） */
+  const segB=[];{let b=0;for(const m of seq){segB.push(b);b+=S.M[m][4]}}
+  const posOf=(si,m,b)=>{let x=segB[si],mm=seq[si],k=si;while(mm!==m){if(seq[k+1]!==mm+1)return null;x+=S.M[mm][4];mm++;k++}return x+b};
+  /* 弾いた音の時刻（このとおり弾いた時のその拍の時刻） */
+  const pts=[],notes=[];
+  for(const g of G){if(g.skip)continue;let tm=g.first;
+    for(const n of g.notes)if(n.st===1&&n.on!=null){if(tm==null||n.on<tm)tm=n.on;const v=velAt(n.p,n.on);if(v!=null)notes.push({bt:g.bt,v,g})}
+    if(tm!=null)pts.push([g.bt,tm,g])}
+  if(pts.length<3)return [];
+  const T=bt=>{if(bt<pts[0][0]-1e-6||bt>pts[pts.length-1][0]+1e-6)return null;
+    for(let i=1;i<pts.length;i++)if(pts[i][0]>=bt-1e-9){const [b0,t0_]=pts[i-1],[b1,t1]=pts[i];return b1>b0?t0_+(t1-t0_)*(bt-b0)/(b1-b0):t1}
+    return pts[pts.length-1][1]};
+  const spbNow=bt=>{let a=pts[0],b=pts[pts.length-1];for(const q of pts){if(q[0]<=bt-2)a=q;if(q[0]>=bt+2){b=q;break}}return b[0]>a[0]?(b[1]-a[1])/(b[0]-a[0]):.5};
+  const downFrac=(ta,tb)=>{if(tb<=ta)return PED.iv.some(([s,e])=>s<=ta&&(e==null||e>ta))?1:0;let x=0;for(const [s,e] of PED.iv){const a=Math.max(s,ta),b=Math.min(e==null?tb:e,tb);if(b>a)x+=b-a}return x/(tb-ta)};
+  const upIn=(ta,tb)=>PED.iv.length===0||!PED.iv.some(([s,e])=>s<=ta&&(e==null||e>=tb));
+  const sis=[];for(let si=ph*plen;si<Math.min(seq.length,ph*plen+plen);si++)sis.push(si);
+  const P=[],D=[];
+  /* ペダル */
+  const segs=[];
+  for(const si of sis){const m=seq[si];
+    for(const q of (K.ped||[]))if(q[0]===m){const a=posOf(si,m,q[1]),b=posOf(si,q[2],q[3]);if(a==null)continue;segs.push({a,b:b==null?segB[si]+S.M[m][4]:b,m,beat:q[1],sim:!!q[4]})}
+    for(const q of (K.nop||[]))for(let mm=q[0];mm<=q[2];mm++)if(mm===m){const a=segB[si]+(mm===q[0]?q[1]:0),b=segB[si]+(mm===q[2]?q[3]:S.M[m][4]);segs.push({a,b,m,beat:mm===q[0]?q[1]:0,nop:true})}}
+  segs.sort((x,y)=>x.a-y.a);
+  const seen=new Set();
+  for(const sg of segs){const ta=T(sg.a),tb=T(sg.b);if(ta==null||tb==null||tb-ta<.15)continue;const sp=spbNow(sg.a);const fr=downFrac(ta,tb);
+    if(sg.nop){if(fr>.25&&!seen.has("n"+sg.m)){seen.add("n"+sg.m);P.push({m:sg.m,b:sg.beat,t:"ペダルなし（no pedal）の所で踏んでいます"})}continue}
+    if(fr<.4){P.push({m:sg.m,b:sg.beat,t:"ペダルを踏んでいません"});continue}
+    if(sg.sim)continue;
+    /* 踏みかえ：前のペダルがちょうどここで終わる時は、ここで一度上げてから踏み直す */
+    const prev=segs.find(x=>!x.nop&&x!==sg&&Math.abs(x.b-sg.a)<1e-3);
+    if(prev&&!upIn(ta-.25*sp,ta+.75*sp))P.push({m:sg.m,b:sg.beat,t:"ここで踏みかえていません（前の和音の響きが残ります）"});
+    /* 離す所：次のペダルが続かない時は、終わりの所までに上げる */
+    const next=segs.find(x=>!x.nop&&x!==sg&&Math.abs(x.a-sg.b)<1e-3);
+    if(!next){const te=T(sg.b+.5);if(te!=null&&downFrac(tb,te)>.9){P.push({m:sg.m,b:sg.beat,t:"ペダルを上げるのが遅れています"})}}}
+  /* 強弱：記号の前後1小節ずつの、押した強さの平均を比べる */
+  const all=[];for(const q of (K.dyn||[]))all.push(q);all.sort((x,y)=>x[0]-y[0]||x[1]-y[1]);
+  const avg=(a,b)=>{const xs=notes.filter(x=>x.bt>=a-1e-6&&x.bt<b-1e-6).map(x=>x.v);return xs.length>=4?xs.reduce((s,v)=>s+v,0)/xs.length:null};
+  for(const si of sis){const m=seq[si];
+    for(const q of all)if(q[0]===m){const lv=DYNL[q[2]];const pr=all.filter(x=>x[0]<m||(x[0]===m&&x[1]<q[1])).pop();if(!pr||DYNL[pr[2]]===lv)continue;
+      const a=posOf(si,m,q[1]);const len=S.M[m][4];const v0=avg(a-len,a),v1=avg(a,a+len);if(v0==null||v1==null)continue;
+      const up=lv>DYNL[pr[2]],d=v1-v0;
+      if(up?d<4:d>-4)D.push({m,b:q[1],t:`${q[2]}（${pr[2]}より${up?"強く":"弱く"}）になっても、${Math.abs(d)<4?"強さがほとんど変わっていません":`逆に${d>0?"強く":"弱く"}なっています`}（押した強さ ${Math.round(v0)}→${Math.round(v1)}）`})}
+    for(const q of (K.hair||[]))if(q[0]===m){const a=posOf(si,m,q[1]),b=posOf(si,q[2],q[3]);if(a==null||b==null)continue;
+      const xs=notes.filter(x=>x.bt>=a-1e-6&&x.bt<=b+1e-6);if(xs.length<4)continue;
+      let mx=0,my=0;for(const x of xs){mx+=x.bt;my+=x.v}mx/=xs.length;my/=xs.length;let sxx=0,sxy=0;for(const x of xs){sxx+=(x.bt-mx)**2;sxy+=(x.bt-mx)*(x.v-my)}
+      if(sxx<=0)continue;const ch=sxy/sxx*(b-a),cr=q[4]==="<";
+      if(cr?ch<5:ch>-5)D.push({m,b:q[1],t:`${cr?"クレッシェンド（だんだん強く）":"デクレッシェンド（だんだん弱く）"}になっていません（強さの変化 ${ch>=0?"+":""}${Math.round(ch)}）`})}}
+  const L=[];
+  for(const x of P.slice(0,2)){L.push(`<b>ペダル</b> ${markWhere(x.m,x.b)}：${x.t}`);logIss(x.m,"pd")}
+  for(const x of D.slice(0,2)){L.push(`<b>強弱</b> ${markWhere(x.m,x.b)}：${x.t}`);logIss(x.m,"dy")}
+  return L}
+
 /* ---------- フレーズごとの指摘 ---------- */
 function where(g){const b=Math.floor(g.beat+1e-6)+1,f=g.beat-Math.floor(g.beat+1e-6);return `${g.m+1}小節${b}拍目${f>0.4&&f<0.6?"の裏":""}`}
 const fmtBeat=d=>d>=.9?d.toFixed(1).replace(/\.0$/,""):d>=.6?"3/4":d>=.4?"1/2":d>=.3?"1/3":"1/4";
@@ -1038,6 +1099,7 @@ function emit(ph){const r=recs[ph];if(!r)return;const L=[];
   if(!strict){const r2=rhythmScan(G.filter(g=>phraseOf(g.si)===ph));
     if(r2.all){L.unshift(`<b class="r">リズム</b> 全体に楽譜と違います。${rhAllText(r2)}`);logRh(r2)}
     else if(!follow&&r2.bad.length){for(const v of r2.bad.slice().sort((a,b)=>Math.abs(b.dev)-Math.abs(a.dev)).slice(0,2))L.push(`<b>リズム</b> ${where(v.g)}：${rhText({kinds:{[v.kind]:1},dev:v.dev})}`);logRh(r2)}}
+  if(!strict)for(const x of expressCheck(ph))L.push(x);
   const shown=L.slice(0,5);if(L.length>5)shown.push(`ほか${L.length-5}件`);
   if(!L.length)shown.push("ミスなし。よく弾けていました");
   const c=document.createElement("div");c.className="card new";
@@ -1089,7 +1151,7 @@ function onMidi(ev){const d=ev.data;if(!d||d.length<3)return;const s=d[0]&0xf0,p
   const a=now(),ts=Math.min(ev.timeStamp>0?ev.timeStamp/1000:a,a);
   if(s===0x80||(s===0x90&&d[2]===0)){MON.off++;monAdd("離す "+nm(p)+(Math.floor(p/12)-1));delete keyDown[p];noteOff(p,ts);return}
   if(s===0x90){MON.on++;MON.vmin=Math.min(MON.vmin??127,d[2]);MON.vmax=Math.max(MON.vmax??0,d[2]);monAdd("押す "+nm(p)+(Math.floor(p/12)-1)+" 強さ"+d[2]);
-    if(keyDown[p]!=null&&a-keyDown[p]<.25)return;keyDown[p]=a;noteOn(p,ts);return}
+    if(keyDown[p]!=null&&a-keyDown[p]<.25)return;keyDown[p]=a;velNote(p,ts,d[2]);noteOn(p,ts);return}
   if(s===0xB0){MON.cc[p]=(MON.cc[p]||0)+1;
     if(p===64){const on=d[2]>=64;MON.pedVals.add(d[2]);if(on&&!MON.pedDown)MON.ped++;if(on!==MON.pedDown)monAdd("右ペダル "+(on?"踏む":"離す"));MON.pedDown=on;pedal(on,ts)}
     else if(!$("setov").hidden)monDraw()}}
@@ -1516,7 +1578,7 @@ $("setb").onclick=()=>{drawSet();monDraw();ghUI();$("syncst2").textContent=SY.ms
 $("setclose").onclick=()=>{$("setov").hidden=true};
 $("monclr").onclick=()=>{Object.assign(MON,{on:0,off:0,vmin:null,vmax:null,ped:0,pedVals:new Set(),cc:{},last:[]});monDraw()};
 /* 練習記録を文字にする（チャットに貼って相談する用） */
-const KN={r:"リズムのくずれ",b:"拍のずれ",s:"音を短く切った",l:"音を伸ばしすぎ",st:"止まり"};
+const KN={r:"リズムのくずれ",b:"拍のずれ",s:"音を短く切った",l:"音を伸ばしすぎ",st:"止まり",pd:"ペダル",dy:"強弱"};
 const titleOf=id=>(CAT[id]&&CAT[id].title)||(MEM[id]&&MEM[id].title)||(LIST.find(x=>x.id===id)||{}).title||id;
 const HNM={B:"両手",R:"右手",L:"左手"};
 function logText(){const lim=new Date(Date.now()-14*864e5),limD=lim.getFullYear()+"-"+String(lim.getMonth()+1).padStart(2,"0")+"-"+String(lim.getDate()).padStart(2,"0");
