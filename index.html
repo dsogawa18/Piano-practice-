@@ -1016,24 +1016,27 @@ function rhText(x){const k=Object.entries(x.kinds).sort((a,b)=>b[1]-a[1])[0][0],
     k==="rev"?`長い音と短い音が楽譜と逆になっています`:
     k==="uneven"?`同じ長さのはずの音の間隔がそろっていません（${late?"遅れて":"早く"}入りがち）`:
     `長短の差が楽譜より大きくなっています（${late?"遅れて":"早く"}入りがち）`}
-/* 厳しめ：止まることが多い所。いまの速さ（その回の音の間隔の中央値）で、前の音から3倍以上（1秒以上）空いた所を止まりとする。
-   テンポの遅さは指摘しない。3回のうち2回以上止まった所をまとめに出す */
+/* 厳しめ：詰まることが多い所。いまの速さ（その回の音の間隔の中央値）で、前の音から2倍以上（かつ0.3秒以上多く）空いた所を詰まりとする。
+   完全に止まった所も含む。テンポの遅さは指摘しない。3回のうち2回以上詰まった所をまとめに出す */
 let stStat={};
 const ST_NUMS="❶❷❸";
 function stopPass(){if(mode!=="follow"||CFG.judge==="loose"||testing)return;
   const P=G.filter(g=>!g.skip&&g.first!=null);if(P.length<3)return;
   const rat=[];for(let i=1;i<P.length;i++){const e=P[i].t-P[i-1].t,a=P[i].first-P[i-1].first;if(e>0&&a>0)rat.push(a/e)}
   if(!rat.length)return;rat.sort((a,b)=>a-b);const k0=rat[rat.length>>1];const seen=new Set();
-  for(let i=1;i<P.length;i++){const g=P[i],e=g.t-P[i-1].t,a=g.first-P[i-1].first;if(!(e>0)||a<=Math.max(1.0,3*e*k0))continue;
-    const key=g.m*100+g.beat;const x=stStat[key]=stStat[key]||{g,n:0,passes:new Set(),sec:0};x.n++;x.passes.add(pass);x.sec+=a;
+  for(let i=1;i<P.length;i++){const g=P[i],e=g.t-P[i-1].t,a=g.first-P[i-1].first;const ex=e*k0;if(!(e>0)||a<2*ex||a-ex<.3)continue;
+    const key=g.m*100+g.beat;const x=stStat[key]=stStat[key]||{g,n:0,passes:new Set(),sec:0};x.n++;x.passes.add(pass);x.sec+=a-ex;
     if(!seen.has(g.m)){seen.add(g.m);logIss(g.m,"st")}}}
 function emitHot(){const L=Object.values(errStat).filter(x=>x.n>=2).sort((a,b)=>b.passes.size-a.passes.size||b.n-a.n).slice(0,3);
   const RL=Object.values(rhStat).filter(x=>x.passes.size>=2).sort((a,b)=>b.passes.size-a.passes.size||Math.abs(b.dev)-Math.abs(a.dev)).slice(0,3);
   const SL=Object.values(stStat).filter(x=>x.passes.size>=2).sort((a,b)=>b.passes.size-a.passes.size||b.sec-a.sec).slice(0,3);
+  /* 詰まった所とその前後の音は、リズムの方からは外す（同じ所を2度言わない） */
+  {const near=new Set();for(const x of SL){const i=G.indexOf(x.g);for(const j of [i-1,i,i+1])if(G[j])near.add(G[j].m*100+G[j].beat)}
+   const keep=RL.filter(x=>!near.has(x.g.m*100+x.g.beat));RL.length=0;RL.push(...keep)}
   const c=document.createElement("div");c.className="card new hot";
   c.innerHTML=`<div class="when">${pass-2}〜${pass}回目のまとめ ・ 押し間違いが多い所</div>`+(L.length?L.map((x,i)=>`<p><span class="no">${NUMS[i]}</span> <b class="r">${where(x.g)}</b>　3回のうち${x.passes.size}回で間違い（計${x.n}回）</p>`).join(""):`<p>くり返し間違える所はありませんでした</p>`)+
-    `<div class="when">リズムがくずれやすい所（止まった所は除く）</div>`+(RL.length?RL.map((x,i)=>`<p><span class="no rh">${RH_NUMS[i]}</span> <b>${where(x.g)}</b>　${rhText(x)}</p>`).join(""):`<p>リズムはおおむね楽譜どおりでした</p>`)+
-    `<div class="when">止まることが多い所（その音の前で手が止まる）</div>`+(SL.length?SL.map((x,i)=>`<p><span class="no st">${ST_NUMS[i]}</span> <b>${where(x.g)}</b>の前　3回のうち${x.passes.size}回で止まりました（平均${(x.sec/x.n).toFixed(1)}秒）</p>`).join(""):`<p>くり返し止まる所はありませんでした</p>`);
+    `<div class="when">リズムがくずれやすい所（詰まった所は除く）</div>`+(RL.length?RL.map((x,i)=>`<p><span class="no rh">${RH_NUMS[i]}</span> <b>${where(x.g)}</b>　${rhText(x)}</p>`).join(""):`<p>リズムはおおむね楽譜どおりでした</p>`)+
+    `<div class="when">詰まることが多い所（その音の前で手が止まる・遅れる）</div>`+(SL.length?SL.map((x,i)=>`<p><span class="no st">${ST_NUMS[i]}</span> <b>${where(x.g)}</b>の前　3回のうち${x.passes.size}回で詰まりました（平均${(x.sec/x.n).toFixed(1)}秒おくれ）</p>`).join(""):`<p>くり返し詰まる所はありませんでした</p>`);
   showHot(L,RL,SL);
   const cards=$("cards");cards.querySelectorAll(".card.new").forEach(x=>x.classList.remove("new"));cards.prepend(c);$("fbempty").hidden=true;$("fb").scrollTop=0;$("fb").scrollLeft=0}
 function finishPass(){emit(curPh);rhythmPass();stopPass();logPass(true);
