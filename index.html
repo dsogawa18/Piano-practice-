@@ -1117,6 +1117,7 @@ function mtUI(){if(!S||!S.tempo)return;const v=mtBpm(),{u,sub}=mtGrid(),org=Math
   $("mtsubl").textContent=u===1.5?"細かい刻みも鳴らす（1拍を3つ）":"細かい刻みも鳴らす（1拍を2つ）";
   $("mtsub").setAttribute("aria-pressed",!!CFG.mtSub);
   const s=$("mtsig"),a=mtAuto();if(s.dataset.a!==a){s.dataset.a=a;s.length=0;s.add(new Option(`自動（${a}）`,""));for(const k in SIGS)s.add(new Option(k,k))}s.value=mtCfg().s||""}
+window.PPmt=()=>MT; /* 動作確認用 */
 $("mtb").onclick=()=>MT.on?mtStop():mtStart();
 const mtPanel=o=>{$("mtp").hidden=!o;$("mts").setAttribute("aria-expanded",o);if(o){const y=document.querySelector(".top").getBoundingClientRect().bottom+8;$("mtp").style.top=y+"px";$("mtp").style.maxHeight=(window.innerHeight-y-8)+"px";$("mtvol").value=CFG.mtVol??70;mtUI()}};
 $("mts").onclick=()=>{if(!S){say("先に曲を読み込んでください。");return}mtPanel($("mtp").hidden)};
@@ -1312,7 +1313,7 @@ $("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=
 $("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
 window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 setTimeout(()=>{try{initMIDI()}catch(e){}},300);
-window.PP={mt:()=>MT,flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,rh:()=>rhStat,logText:()=>logText(),rows:()=>ROWS,ink:()=>INK,S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand)}))};
+window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,rh:()=>rhStat,logText:()=>logText(),rows:()=>ROWS,ink:()=>INK,S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand)}))};
 
 /* 起動 */
 (async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();if(PASS)await Promise.race([syncRun(syncPull),new Promise(r=>setTimeout(r,4000))]);await refreshList();
