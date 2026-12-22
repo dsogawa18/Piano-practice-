@@ -656,8 +656,14 @@ async function syncKeys(){if(!PASS||!window.crypto||!crypto.subtle)return false;
   SY.id=hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt:te("pp-sync-id"),iterations:150000,hash:"SHA-256"},base,256));
   SY.key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:te("pp-sync-key"),iterations:150000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
   SY.pass=PASS;return true}
+/* 時間の直し（止め忘れなど）：LOG.cr[その1回の開始時刻]=[曲, 日, 元の秒数, 直した秒数]
+   合わせる時は大きい方を採るので、まだ直していない側には先に同じ直しをしてから比べる（元の長い時間に戻らないように） */
+function applyCr(o,k,[id,d,was,sec]){const P=o.p&&o.p[id],x=(o.ss||[]).find(s=>String(s.ts)===k),y=o.d&&o.d[d]&&o.d[d][id];
+  if(P)P.sec=Math.max(0,(P.sec||0)-(was-sec));if(x&&x.sec>sec)x.sec=sec;if(y&&y[0]>=was)y[0]-=was-sec;(o.cr=o.cr||{})[k]=[id,d,was,sec]}
 /* 2つの記録を合わせる：回数や時間は大きい方、弾いた小節は両方、テストは合格を優先 */
 function mergeLog(A,B){const o=JSON.parse(JSON.stringify(A||{}));o.p=o.p||{};o.f=o.f||{};o.tests=o.tests||{};o.d=daysOf(o);if(!B)return o;
+  {const a=o.cr||{},b=B.cr||{},toB=Object.keys(a).filter(k=>!b[k]);for(const k in b)if(!a[k])applyCr(o,k,b[k]);
+    if(toB.length){B=JSON.parse(JSON.stringify(B));for(const k of toB)applyCr(B,k,a[k])}}
   for(const [d,b] of Object.entries(daysOf(B))){const x=o.d[d]=o.d[d]||{};for(const [id,v] of Object.entries(b)){const y=x[id]||[0,0];x[id]=[Math.max(y[0],v[0]),Math.max(y[1],v[1])];const fr=Math.max(y[2]||0,v[2]||0);if(fr)x[id][2]=fr}}
   {const ks=Object.keys(o.d).sort();while(ks.length>DAYS)delete o.d[ks.shift()]}
   for(const [id,q] of Object.entries(B.p||{})){const P=o.p[id];if(!P){o.p[id]=JSON.parse(JSON.stringify(q));continue}
@@ -709,10 +715,10 @@ function merge(remote){const before=JSON.stringify(LOG),merged=mergeLog(LOG,remo
   return after!==before}
 /* 2026-12-22 までの日ごとの記録の補い：以前は「練習1回分」を60回までしか残しておらず、多く弾いた日は一部が欠けていた。
    同期の履歴から数え直した日ごとの時間と回数（合言葉で暗号化した log-fix.json）を1度だけ合わせる。最後の日は、履歴より後に弾いた分を足す */
-async function logFix(){try{if(localStorage.getItem("pp-fix"))return false;const r=await fetch("log-fix.json");if(!r.ok)return false;const e=await r.json();let F;
+async function logFix(){try{if(localStorage.getItem("pp-fix")==="2")return false;const r=await fetch("log-fix.json");if(!r.ok)return false;const e=await r.json();let F;
     try{F=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},SY.key,b64(e.data))))}catch(x){return false}
     const y=F.d[F.day];for(const x of (LOG.ss||[]))if(x.d===F.day&&x.ts>F.cut&&(x.sec||x.n)){const v=y[x.id]=y[x.id]||[0,0];v[0]+=x.sec||0;v[1]+=x.n||0}
-    const ch=merge({d:F.d,ss:F.ss});localStorage.setItem("pp-fix","1");return ch}catch(e){return false}}
+    const ch=merge({d:F.d,ss:F.ss,cr:F.cr});localStorage.setItem("pp-fix","2");return ch}catch(e){return false}}
 /* 表示は「実際に何が起きたか」をそのまま書く：保存先にある記録の時刻を出す */
 const okSay=()=>{SY.last=Date.now();
   if(GHT)syncSay("この端末の記録を保存先に送りました（保存先の記録："+hhmm(SY.at||SY.last)+"時点）");
