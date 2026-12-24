@@ -573,7 +573,7 @@ async function choose(id){
   cursor=svg("rect",{class:"cur",x:0,y:0,width:28,height:0,rx:8,visibility:"hidden"});
   cursor2=svg("rect",{class:"cur",x:0,y:0,width:28,height:0,rx:8,visibility:"hidden"});
   nextTag=svg("text",{class:"tag",fill:"#1d1d1f"});nowTag=svg("text",{class:"tag",fill:"#e0362b"});
-  $("cards").textContent="";$("fbempty").hidden=false;clearHot();
+  $("cards").textContent="";$("fbempty").hidden=false;drawHot();
   setRange(1,Math.min(N,4));
   say(`${S.title}：区間を選んで「練習開始」を押してください。楽譜の小節をタップすると区間を選べます（1回目で始め、2回目で終わり）。`);
 }
@@ -989,19 +989,27 @@ const NUMS="①②③";
 /* 押し間違いが多い所を譜面に蛍光ペンで示す。次のまとめが出るまで（曲を変えるまで）残す */
 function clearHot(){hotG.forEach(g=>g&&(g.textContent=""))}
 /* 練習している区間の小節の印だけ消す（ほかの区間で付いた印は残す） */
-function clearHotRange(){const ms=new Set(seq.map(String));hotG.forEach(g=>{if(!g)return;for(const e of [...g.children])if(ms.has(e.getAttribute("data-m")))e.remove()})}
-function showHot(L,RL,SL){clearHotRange();
-  (SL||[]).forEach((x,i)=>{const g=x.g,M=S.M[g.m],r=hotG[rowOf[g.m]];if(!r)return;
-    svg("rect",{"data-m":g.m,class:"st",x:g.x-34,y:M[2]+4,width:24,height:Math.max(0,M[3]-M[2]-8),rx:8},r);
-    svg("text",{"data-m":g.m,class:"st",x:g.x-22,y:M[2]-8,"text-anchor":"middle"},r).textContent=ST_NUMS[i]});
-  (RL||[]).forEach((x,i)=>{const g=x.g,M=S.M[g.m],r=hotG[rowOf[g.m]];if(!r)return;
-    svg("rect",{"data-m":g.m,class:"rh",x:g.x-20,y:M[2]+4,width:40,height:Math.max(0,M[3]-M[2]-8),rx:10},r);
-    svg("text",{"data-m":g.m,class:"rh",x:g.x,y:M[3]+20,"text-anchor":"middle"},r).textContent=RH_NUMS[i]});
-  L.forEach((x,i)=>{const g=x.g,M=S.M[g.m],r=hotG[rowOf[g.m]];if(!r)return;const mid=(M[2]+M[3])/2;
-    const hx=g.hx||{},one=x.hands.size===1?[...x.hands][0]:null;let xx=g.x,y=M[2]+4,h=M[3]-M[2]-8;
-    if(one==="R"&&hx.R!=null){xx=hx.R;h=mid-M[2]-6}else if(one==="L"&&hx.L!=null){xx=hx.L;y=mid+2;h=M[3]-mid-6}
-    svg("rect",{"data-m":g.m,x:xx-20,y,width:40,height:Math.max(0,h),rx:10},r);
-    svg("text",{"data-m":g.m,x:xx,y:M[2]-8,"text-anchor":"middle"},r).textContent=NUMS[i]})}
+/* まとめの印は曲ごとにこの端末に保存し（localStorage "pp-hot"）、曲を選び直した時・ページを開き直した時に戻す。
+   新しいまとめでは、いま練習している区間の小節の印だけ付け直し、ほかの区間の印は残す。
+   1つの印：{k:"e"押し間違い|"r"リズム|"s"詰まり, m:小節(0から), b:拍, i:番号, h:"R"|"L"|null（片手だけの間違い）} */
+let HOT={};try{HOT=JSON.parse(localStorage.getItem("pp-hot")||"{}")||{}}catch(e){HOT={}}
+const saveHot=()=>{try{localStorage.setItem("pp-hot",JSON.stringify(HOT))}catch(e){}};
+function drawHot(){clearHot();if(!S)return;
+  for(const x of (HOT[S.id]||[])){const m=x.m,M=S.M[m],r=hotG[rowOf[m]];if(!M||!r)continue;const gx=anchorsX(m,x.b);
+    if(x.k==="s"){svg("rect",{"data-m":m,class:"st",x:gx-34,y:M[2]+4,width:24,height:Math.max(0,M[3]-M[2]-8),rx:8},r);
+      svg("text",{"data-m":m,class:"st",x:gx-22,y:M[2]-8,"text-anchor":"middle"},r).textContent=ST_NUMS[x.i]}
+    else if(x.k==="r"){svg("rect",{"data-m":m,class:"rh",x:gx-20,y:M[2]+4,width:40,height:Math.max(0,M[3]-M[2]-8),rx:10},r);
+      svg("text",{"data-m":m,class:"rh",x:gx,y:M[3]+20,"text-anchor":"middle"},r).textContent=RH_NUMS[x.i]}
+    else{const mid=(M[2]+M[3])/2;let xx=gx,y=M[2]+4,h=M[3]-M[2]-8;
+      if(x.h==="R"){xx=handX(m,x.b,0);h=mid-M[2]-6}else if(x.h==="L"){xx=handX(m,x.b,1);y=mid+2;h=M[3]-mid-6}
+      svg("rect",{"data-m":m,x:xx-20,y,width:40,height:Math.max(0,h),rx:10},r);
+      svg("text",{"data-m":m,x:xx,y:M[2]-8,"text-anchor":"middle"},r).textContent=NUMS[x.i]}}}
+function showHot(L,RL,SL){if(!S)return;const ms=new Set(seq);
+  const keep=(HOT[S.id]||[]).filter(x=>!ms.has(x.m)),add=[];
+  (SL||[]).forEach((x,i)=>add.push({k:"s",m:x.g.m,b:x.g.beat,i}));
+  (RL||[]).forEach((x,i)=>add.push({k:"r",m:x.g.m,b:x.g.beat,i}));
+  L.forEach((x,i)=>{const hx=x.g.hx||{},one=x.hands.size===1?[...x.hands][0]:null;add.push({k:"e",m:x.g.m,b:x.g.beat,i,h:one&&hx[one]!=null?one:null})});
+  HOT[S.id]=keep.concat(add);if(!HOT[S.id].length)delete HOT[S.id];saveHot();drawHot()}
 function countErr(g,hand){if(mode!=="follow"||CFG.judge==="loose")return;const k=g.m*100+g.beat;const e=errStat[k]=errStat[k]||{g,n:0,passes:new Set(),hands:new Set()};e.n++;e.passes.add(pass);if(hand)e.hands.add(hand)}
 /* リズム：楽譜のテンポではなく、続く3つの音の入りの間隔の比（前の間隔：後の間隔）を楽譜と比べる。
    時刻のずれだけを見ると、細かい音では付点を均等に弾いても差が小さく（♩=60 の16分音符で約0.13秒）見落とすため、比で見る。
