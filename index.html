@@ -332,8 +332,8 @@ aside h2{margin:0;font-size:17px}
       </div>
     </div>
     <div class="srow">
-      <div style="flex:1"><b>鍵盤の端で操作する</b><div class="w">オンにすると、下の鍵盤は演奏ではなく操作として扱います。画面のボタンはどちらでも使えます。</div></div>
-      <button class="tg" id="keyops" aria-pressed="true" aria-label="鍵盤の端で操作する"></button>
+      <div style="flex:1"><b>鍵盤の端で操作する</b><div class="w">オンにすると、下の鍵盤は演奏ではなく操作として扱います。画面のボタンはどちらでも使えます。<br>練習の開始／停止は、この設定に関係なく、左端のペダルを踏んでもできます。</div></div>
+      <button class="tg" id="keyops" aria-pressed="false" aria-label="鍵盤の端で操作する"></button>
     </div>
     <div class="srow">
       <div style="flex:1"><b>ツェルニー 初級練習曲 Op.599 を表示する</b><div class="w">オフの間は、教本の一覧・教本メニュー・進み具合に出しません（記録は消えません）。</div></div>
@@ -402,8 +402,10 @@ const HN={R:"右手",L:"左手"};
 /* ---------- 設定 ---------- */
 const ACTS=[["restart","区間の頭に戻る"],["prev","前の段へ"],["next","次の段へ"],["toggle","練習の開始／停止"],["demo","お手本の再生／停止"],["none","何もしない"]];
 const KEYS=[[21,"ラ（A0）","いちばん左の白鍵"],[22,"シ♭（A♯0）","いちばん左の黒鍵"],[23,"シ（B0）","左から2つめの白鍵"],[108,"ド（C8）","いちばん右の白鍵"]];
-let CFG={keyOps:true,map:{21:"restart",22:"prev",23:"next",108:"toggle"},mode:"follow",hand:"B",last:null,rep:true,judge:"strict",lib:"song",sort:"name",lastSong:null,lastBook:null};
+let CFG={keyOps:false,map:{21:"restart",22:"prev",23:"next",108:"toggle"},mode:"follow",hand:"B",last:null,rep:true,judge:"strict",lib:"song",sort:"name",lastSong:null,lastBook:null};
 try{const c=JSON.parse(localStorage.getItem("pp-cfg")||"null");if(c)CFG=Object.assign(CFG,c,{map:Object.assign(CFG.map,c.map||{})})}catch(e){}
+/* 鍵盤の端での操作は、はじめはオフ。以前の「オン」が端末に残っていても一度だけオフにする（その後に設定でオンにしたら、そのまま残る） */
+if(!CFG.keyOff1){CFG.keyOps=false;CFG.keyOff1=true}
 const saveCfg=()=>{try{localStorage.setItem("pp-cfg",JSON.stringify(CFG))}catch(e){}};
 
 /* ---------- 曲の保存（この端末の中だけ） ---------- */
@@ -1255,6 +1257,12 @@ const PED={down:false,iv:[]};
 function noteOff(p,t){const n=downN[p];if(n&&n.on!=null&&n.off==null&&t>=n.on)n.off=t;delete downN[p]}
 function pedal(on,t){if(on===PED.down)return;PED.down=on;
   if(on){PED.iv.push([t,null]);while(PED.iv.length>400)PED.iv.shift()}else{const l=PED.iv[PED.iv.length-1];if(l&&l[1]==null)l[1]=t}}
+/* 左端のペダル：踏むたびに「練習開始」ボタンと同じ動き（開始／停止）。設定や一覧などの画面を開いている間は動かさない。
+   踏み込みの途中の値で何度も動かないように、64以上で踏んだ、32未満で離したと見る。0.3秒以内の2回目は、同じ踏み込みが重ねて届いたものとして無視する */
+const LP={down:false,t:-1};
+function leftPedal(v){if(LP.down){if(v<32){LP.down=false;monAdd("左ペダル 離す")}return}
+  if(v<64)return;LP.down=true;monAdd("左ペダル 踏む");const a=now();if(a-LP.t<.3)return;LP.t=a;
+  if(!document.querySelector(".ov:not([hidden])"))doAct("toggle")}
 const pedalAt=(a,b)=>PED.iv.some(([s,e])=>s<b&&(e==null||e>a));
 function noteOn(p,t){
   {const a=now();if(lastOn[p]!=null&&a-lastOn[p]<.05)return;lastOn[p]=a} /* 届いた時刻で比べる（入力ごとに時刻の基準が違っても重なりを見落とさない） */
@@ -1293,7 +1301,7 @@ function onMidi(ev){const d=ev.data;if(!d||d.length<3)return;const s=d[0]&0xf0,p
     if(keyDown[p]!=null&&a-keyDown[p]<.25)return;keyDown[p]=a;velNote(p,ts,d[2]);noteOn(p,ts);return}
   if(s===0xB0){MON.cc[p]=(MON.cc[p]||0)+1;
     if(p===64){const on=d[2]>=64;MON.pedVals.add(d[2]);if(on&&!MON.pedDown)MON.ped++;if(on!==MON.pedDown)monAdd("右ペダル "+(on?"踏む":"離す"));MON.pedDown=on;pedal(on,ts)}
-    else if(!$("setov").hidden)monDraw()}}
+    else{if(p===67)leftPedal(d[2]);if(!$("setov").hidden)monDraw()}}}
 let midiTry=0;
 function initMIDI(){
   if(!navigator.requestMIDIAccess){if(++midiTry<10){setTimeout(initMIDI,800);return}$("midit").textContent="このブラウザはMIDI非対応（画面の鍵盤で試せます）";return}
