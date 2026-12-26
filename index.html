@@ -160,6 +160,9 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 #fgp .n button.rec{border:2px solid #1f5fc4;color:#1f5fc4}
 #fgp .n button.own{background:#7a35b8;border-color:#7a35b8;color:#fff}
 .mk .wr text{font-size:19px;stroke-width:4px}
+.mk{mix-blend-mode:multiply} /* 赤い印は楽譜に透かして重ねる。黒い音符や線は印の下でも黒いまま見える */
+.mk .wr{transition:opacity .3s}
+.mk .wr.past{opacity:.5} /* 弾き終えた所の印は薄くする */
 .mk .wr ellipse{fill:var(--red)}
 .mk .wr line{stroke:var(--red);stroke-width:1.6px}
 .tag{font:700 26px "Zen Kaku Gothic New",sans-serif;pointer-events:none}
@@ -1299,14 +1302,19 @@ function addMark(m,x,kind,text,ph){const r=markG[rowOf[m]];if(!r)return;const k=
   svg("text",{x:x+15,y:y+9},g).textContent=text}
 /* 間違えて弾いた音 p を、五線の上のその音の高さの位置に赤い符頭で出す。五線の位置が読み取れていない時は段の上に出す。
    hand=近い音を弾くはずだった手。その段から大きく外れる音は、もう一方の段の方が近ければそちらに出す */
+const WRMAX=3;
+const wrPast=keep=>document.querySelectorAll(".mk .wr:not(.past)").forEach(e=>{if(!keep||!e.dataset.w.startsWith(keep))e.classList.add("past")});
 function addWrong(g,p,hand,ph){const m=g.m,k=rowOf[m],r=markG[k],geo=GEO[S.id],T=geo&&geo.st[k],row=ROWS[k];
   if(!r)return;if(!T||!T[0]||!T[1]){addMark(m,g.x,"wrong",nm(p,m),ph);return}
   const e=stepOf(p,isFlat(m)),off=h=>{const q=e-clefAt(geo,h,m,g.beat);return q<0?-q:q>8?q-8:0};
   const hd=hand==="L"?1:0;let h=staffOf(geo,hd,m,g.beat);if(CFG.hand==="B"&&off(h)>5&&off(1-h)<off(h))h=1-h;
-  const key=`${m}:${g.beat}:${h}:${p}`;if([...r.children].some(c=>c.dataset.w===key))return; /* 同じ所で同じ音をくり返し間違えても1つだけ */
+  const key=`${m}:${g.beat}:${h}:${p}`;{const c=[...r.children].find(c=>c.dataset.w===key);if(c){c.classList.remove("past");r.appendChild(c);return}} /* 同じ所で同じ音をくり返し間違えても1つだけ */
   const t=T[h],q=e-clefAt(geo,h,m,g.beat),sp=t.sp,y0=t.b-q*sp/2,y=Math.max(row.top+sp,Math.min(row.bot-sp,y0)),cut=Math.abs(y-y0)>1;
   /* 元の音符と同じ横の位置に重ねる（元の音符は黒のまま残る） */
   const x=handX(m,g.beat,hd);
+  /* 同じ所の印は新しい3つまで。何度も弾き直すと縦に積み重なって、元の音符が読めなくなるため（間違いの記録には全部残る） */
+  const pl=`${m}:${g.beat}:`,old=[...r.children].filter(c=>c.dataset.w&&c.dataset.w.startsWith(pl)&&c.dataset.w.split(":")[2]===String(h));while(old.length>=WRMAX)old.shift().remove();
+  wrPast(pl);
   const w=svg("g",{class:"ph"+ph+" wr"},r);w.dataset.w=key;
   if(!cut){const led=v=>{const ly=t.b-v*sp/2;svg("line",{x1:x-sp*1.05,x2:x+sp*1.05,y1:ly,y2:ly},w)};for(let v=-2;v>=q;v-=2)led(v);for(let v=10;v<=q;v+=2)led(v)}
   svg("ellipse",{cx:x,cy:y,rx:sp*.68,ry:sp*.5,transform:`rotate(-20 ${x} ${y})`},w);
@@ -1434,7 +1442,7 @@ function advance(i,t){const g=G[i];{
     const prev=G[i-1];
     if(prev&&prev.done!=null&&!prev.skip){const gap=g.first-prev.done,exp=g.t-prev.t;R(phraseOf(g.si)).gtimes.push([exp,g.first-prev.first,g]);
       if(gap>Math.max(1.2,3*exp))R(phraseOf(g.si)).stop.push({g,gap})}
-    g.done=t;gi=i+1;
+    g.done=t;gi=i+1;wrPast();
     if(gi>=G.length){finishPass();return}
     checkPhrase();setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m),G[gi].hx);if(DR)drillBeat(g)}}
 function checkPhrase(){const ph=phraseOf(G[Math.min(gi,G.length-1)].si);if(ph!==curPh){emit(curPh);curPh=ph;clearPh(ph)}}
