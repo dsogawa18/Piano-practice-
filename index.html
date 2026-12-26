@@ -68,6 +68,31 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 .hot rect.st{fill:rgba(40,170,90,.22);stroke:rgba(20,140,70,.8)}
 .hot text.st{fill:#13804a}
 .card .no.st{color:#13804a}
+/* まとめの印の番号：押すと提案の練習が始まる */
+.hot .bdg{pointer-events:auto;cursor:pointer}
+.hot .bdg{--c:#c25e00}.hot .bdg.rh{--c:#1f5fc4}.hot .bdg.st{--c:#13804a}
+.hot .bdg rect{fill:#fff;stroke:var(--c);stroke-width:3}
+.hot .bdg rect.pad,.hot .gap2{fill:#fff;stroke:none}
+.hot .bdg rect.pad{fill:transparent}
+.hot .bdg text{fill:var(--c);stroke:none}
+.hot .bdg line{stroke:var(--c);stroke-width:2;stroke-dasharray:3 5}
+.drill .hot{display:none}
+.dw{pointer-events:none}
+.dw rect{fill:var(--hl)}
+.dw rect.on{fill:rgba(255,196,0,.5);stroke:#a87400;stroke-width:3}
+.card button.adv{display:block;width:100%;text-align:left;padding:8px 10px;font-size:15px;line-height:1.5}
+.card button.adv small{display:block;font-size:13px;color:var(--sub)}
+.card button.adv em{font-style:normal;font-weight:700}
+.card .first{display:flex;flex-direction:column;gap:6px;border:2px solid var(--ink);border-radius:10px;background:#fff;padding:10px}
+.card .first p{font-size:15px}
+#drill{flex:none;display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:8px 16px;background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#drill[hidden]{display:none}
+#drill .t{flex:1;min-width:260px}
+#drill .t b{display:block;font-size:17px}
+#drill .t span{font-size:14px;color:var(--sub)}
+#drill .d{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--sub)}
+#drill .d i{width:22px;height:22px;border-radius:50%;border:2px solid #13804a}
+#drill .d i.ok{background:#13804a}
 #midimon{font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin-top:4px}
 #logtxt{width:100%;height:180px;font-size:12px;margin-top:6px}
 .mk text{font:700 24px "Zen Kaku Gothic New",sans-serif;fill:var(--red);paint-order:stroke;stroke:#fff;stroke-width:6px}
@@ -249,6 +274,7 @@ aside h2{margin:0;font-size:17px}
   <button id="setb">設定</button>
 </header>
 <div class="status" id="status">準備しています…</div>
+<div id="drill" role="region" aria-label="提案の練習" hidden></div>
 <div class="main">
   <div id="score"></div>
   <aside id="fb">
@@ -433,7 +459,9 @@ let CFG={keyOps:false,map:{21:"restart",22:"prev",23:"next",108:"toggle"},mode:"
 try{const c=JSON.parse(localStorage.getItem("pp-cfg")||"null");if(c)CFG=Object.assign(CFG,c,{map:Object.assign(CFG.map,c.map||{})})}catch(e){}
 /* 鍵盤の端での操作は、はじめはオフ。以前の「オン」が端末に残っていても一度だけオフにする（その後に設定でオンにしたら、そのまま残る） */
 if(!CFG.keyOff1){CFG.keyOps=false;CFG.keyOff1=true}
-const saveCfg=()=>{try{localStorage.setItem("pp-cfg",JSON.stringify(CFG))}catch(e){}};
+/* DR=提案の練習の間の状態（「提案の練習」の節）。その間だけ変えている手・進み方などは、設定には残さない */
+let DR=null;
+const saveCfg=()=>{try{localStorage.setItem("pp-cfg",JSON.stringify(DR?{...CFG,...DR.cfg}:CFG))}catch(e){}};
 
 /* ---------- 曲の保存（この端末の中だけ） ---------- */
 let db=null;
@@ -671,15 +699,16 @@ function showWelcome(){S=null;N=0;const sc=$("score");sc.innerHTML=`<div class="
 function sizeRows(){if(!S)return;const w=(rowEls[0]&&rowEls[0].parentNode.clientWidth)||0;if(!w)return;for(const el of rowEls)el.style.height=(w*(+el.dataset.h)/S.W)+"px"}
 window.addEventListener("resize",()=>{sizeRows()});
 let tapState=0;
-$("score").addEventListener("click",e=>{if(fgTap(e))return;const m=+(e.target.dataset&&e.target.dataset.m);if(!m||!S)return;
+$("score").addEventListener("click",e=>{if(fgTap(e)||hotTap(e))return;const m=+(e.target.closest("rect.m")||{dataset:{}}).dataset.m;if(!m||!S)return;
+  if(DR){say("提案の練習中です。区間を選び直す時は「元の練習に戻る」を押してください。");return}
   if(practicing||demoOn)stopAll();
   if(tapState===0){setRange(m,m);tapState=1;say(`${m}小節から。終わりの小節をタップしてください。`)}else{setRange(from,m);tapState=0;say(`${from}〜${to}小節を選びました。`)}});
 function setRange(a,b){from=Math.min(a,b);to=Math.max(a,b);$("from").value=from;$("to").value=to;
   {const s=$("sect");s.value=[...s.options].some(o=>o.value===from+"-"+to)?from+"-"+to:""}
-  rects.forEach((r,i)=>r.classList.toggle("sel",i+1>=from&&i+1<=to&&!(from===1&&to===N)));
+  rects.forEach((r,i)=>r.classList.toggle("sel",!DR&&i+1>=from&&i+1<=to&&!(from===1&&to===N)));
   build();showIdle()}
-$("from").onchange=()=>{stopAll();setRange(+$("from").value,Math.max(+$("from").value,+$("to").value))};
-$("to").onchange=()=>{stopAll();setRange(Math.min(+$("from").value,+$("to").value),+$("to").value)};
+$("from").onchange=()=>{const a=+$("from").value,b=+$("to").value;stopAll();setRange(a,Math.max(a,b))};
+$("to").onchange=()=>{const a=+$("from").value,b=+$("to").value;stopAll();setRange(Math.min(a,b),b)};
 $("sect").onchange=()=>{const v=$("sect").value;if(!v)return;const [a,b]=v.split("-").map(Number);stopAll();tapState=0;setRange(a,b);scrollToRow(rowOf[a-1],true)};
 $("whole").onclick=()=>{stopAll();tapState=0;setRange(1,N)};
 $("song").onchange=()=>choose($("song").value);
@@ -757,10 +786,10 @@ function fingerHand(ev,left){
     prev={T,c,t:e.t,off:Math.max(...nw.map(q=>q.end))}});
   back(ev.length-1);return out}
 
-const fgOn=()=>S&&isBook(S.id)?!!CFG.fgB:CFG.fg!==false; /* 教本は楽譜に指番号が印刷されているので、はじめはオフ */
+const fgOn=()=>DR&&DR.fg?true:S&&isBook(S.id)?!!CFG.fgB:CFG.fg!==false; /* 教本は楽譜に指番号が印刷されているので、はじめはオフ */
 const fgKey=(m,b,h,p)=>`${m}:${Math.round(b*1000)}:${h}:${p}`;
 /* FGA=全部の音の指 [{k,m,beat,h,p,f,own,show}]（手ごと・楽譜の順）、FG=そのうち画面に出している番号（x,y,row,el が付く） */
-let FGA=[],FG=[],fgTop=[],fgSel=null,fgEdit=false;
+let FGA=[],FG=[],fgTop=[],rowBox=[],fgSel=null,fgEdit=false;
 function fgCalc(){const mine=(LOG.fg||{})[S.id]||{},R=[];let t0=0;const T=S.N.map((_,m)=>{const t=t0,b=(S.tempo.filter(x=>x[0]<=m).pop()||S.tempo[0])[1];t0+=S.M[m][4]*60/b;return [t,60/b]});
   for(const h of [0,1]){const by=new Map();S.N.forEach((a,m)=>{for(const n of a){if(n[4]||n[3]!==h)continue;const g=m*1e6+Math.round(n[0]*1000);let e=by.get(g);if(!e)by.set(g,e={m,b:n[0],t:T[m][0]+n[0]*T[m][1],end:{},n:[]});
       e.end[n[2]]=Math.max(e.end[n[2]]||0,e.t+n[1]*T[m][1]);if(!e.n.some(x=>x[0]===n[2])){const o=mine[fgKey(m,n[0],h,n[2])];e.n.push([n[2],o&&o[0]||0])}}});
@@ -826,13 +855,13 @@ function fgLift(r,pg,A,mv,D,cut){const im=pg.im,nw=im.naturalWidth,fy=im.natural
 function fgOpen(){fgClose();fgDraw()}
 function fgDraw(){
   const on=fgOn();$("fgb").setAttribute("aria-pressed",on);$("fge").hidden=!on;if(!on)fgEdit=false;$("fge").setAttribute("aria-pressed",fgEdit);
-  document.querySelectorAll(".row .gap,.row .fg").forEach(e=>e.remove());FGA=[];FG=[];fgTop=[];
+  document.querySelectorAll(".row .gap,.row .fg").forEach(e=>e.remove());FGA=[];FG=[];fgTop=[];rowBox=[];
   /* 小節番号は、指番号とぶつかる時だけ上へよける */
   const numTag=(m,y)=>rects[m].nextSibling.setAttribute("y",y);S.M.forEach((_,m)=>numTag(m,tagY(m)));
-  const setBox=(k,top,h)=>{rowEls[k].setAttribute("viewBox",`0 ${top} ${S.W} ${h}`);rowEls[k].dataset.h=h};
-  if(!on){ROWS.forEach((r,k)=>setBox(k,r.top,r.bot-r.top));return}
+  const setBox=(k,top,h)=>{rowBox[k]=[top,h];rowEls[k].setAttribute("viewBox",`0 ${top} ${S.W} ${h}`);rowEls[k].dataset.h=h};
+  if(!on){ROWS.forEach((r,k)=>setBox(k,r.top,r.bot-r.top));drawHot();return}
   const u=S.W/1240,fs=18*u,LH=13*u,hw=4.5*u,P=INKB.id===S.id?INKB.P:[];FGA=fgCalc();
-  const cols=ROWS.map(()=>new Map());for(const e of FGA)if(e.show||e.k===fgSel){const c=cols[rowOf[e.m]],q=e.m+":"+e.beat+":"+e.h;(c.get(q)||c.set(q,[]).get(q)).push(e)}
+  const cols=ROWS.map(()=>new Map());for(const e of FGA)if(e.show||e.k===fgSel||drillFg(e)){const c=cols[rowOf[e.m]],q=e.m+":"+e.beat+":"+e.h;(c.get(q)||c.set(q,[]).get(q)).push(e)}
   ROWS.forEach((r,k)=>{const taken=[];
     const pg=P.find(p=>r.y0>=p.py&&r.y0<p.py+p.ph),st=fgStaff(r,pg);
     /* 四角の中にインク（または先に置いた数字）があれば、それを避けるのに動かす先の y を返す */
@@ -870,7 +899,7 @@ function fgDraw(){
     /* 前の段からはみ出して端で切れた音符などは、上に余白を足すと宙に浮いて見えるので隠す（番号を置く時も無い物として扱う） */
     if(AB)for(const w of AB.WD)if(w.cut){const x0=w.x0/AB.sx-1,x1=(w.x1+1)/AB.sx+1,y1=pg.py+(w.y1+1+AB.y0)/AB.sy+1;el.insertBefore(svg("rect",{class:"gap",x:x0,y:r.top-1,width:x1-x0,height:y1-r.top+1}),el.querySelector("image.gap")||bf)}
     if(bot>r.bot)el.insertBefore(svg("rect",{class:"gap",x:0,y:r.bot,width:S.W,height:bot-r.bot+1}),bf);
-    el.appendChild(g);setBox(k,top,bot-top)})}
+    el.appendChild(g);setBox(k,top,bot-top)});drawHot()}
 /* 小節の右上に出す「いまここ」「次」の高さ：そこに指番号がある時は、その上に出す */
 const tagYR=m=>fgTop[m]??tagY(m);
 /* 描き直しても、いま見ている段がずれないようにする */
@@ -883,7 +912,7 @@ function fgTap(e){if(!fgEdit||!FGA.length)return false;const el=e.target.closest
   for(const f of FG){if(f.row!==k)continue;const d=Math.hypot(f.x-x,f.y-y);if(d<bd){bd=d;best=f}}
   if(!best){const r=ROWS[k],h=y>(r.y0+r.y1)/2?1:0;bd=40*z;for(const f of FGA){if(rowOf[f.m]!==k||f.h!==h)continue;const d=Math.abs(handX(f.m,f.beat,h)-x);if(d<bd-1e-6||(best&&Math.abs(d-bd)<1e-6&&h===0)){bd=d;best=f}}
     if(!best)return true} /* 和音は外側の音（右手は一番上、左手は一番下）から */
-  if(practicing||demoOn)stopAll();fgShow(best.k);return true}
+  if(practicing||demoOn)halt();fgShow(best.k);return true}
 function fgShow(k){fgSel=k;fgKeep(fgDraw);fgPanel()}
 function fgPanel(){const e=FG.find(x=>x.k===fgSel);if(!e){fgClose();return}
   $("fgt").textContent=`${where({m:e.m,beat:e.beat})}　${e.h?"左手":"右手"}の「${nm(e.p,e.m)}」　${e.own?"登録した番号":"おすすめ"}：${e.f}`;
@@ -897,9 +926,9 @@ function fgSet(f){if(!fgSel)return;const A=LOG.fg=LOG.fg||{};(A[S.id]=A[S.id]||{
 /* 前後の音：同じ手の中で、楽譜の順に（和音は低い音から） */
 function fgStep(d){const i=FGA.findIndex(e=>e.k===fgSel),n=FGA[i+d];if(n&&n.h===FGA[i].h)fgShow(n.k)}
 $("fgl").onclick=()=>fgStep(-1);$("fgr").onclick=()=>fgStep(1);$("fgd").onclick=()=>fgSet(0);$("fgx").onclick=()=>fgClose();
-$("fgb").onclick=()=>{if(!S)return;const v=!fgOn();if(isBook(S.id))CFG.fgB=v;else CFG.fg=v;saveCfg();fgKeep(fgOpen);
+$("fgb").onclick=()=>{if(!S)return;const v=!fgOn();if(DR)DR.fg=false;if(isBook(S.id))CFG.fgB=v;else CFG.fg=v;saveCfg();fgKeep(fgOpen);
   say(v?"指番号を出しました。黒はおすすめ、紫は自分で登録した番号です。":"指番号を消しました。登録した番号は残っています。")};
-$("fge").onclick=()=>{fgEdit=!fgEdit;$("fge").setAttribute("aria-pressed",fgEdit);if(!fgEdit)fgClose();else if(practicing||demoOn)stopAll();
+$("fge").onclick=()=>{fgEdit=!fgEdit;$("fge").setAttribute("aria-pressed",fgEdit);if(!fgEdit)fgClose();else if(practicing||demoOn)halt();
   say(fgEdit?"番号を付けたい音符を押してください。終わったら「番号を登録」をもう一度押します。":"登録を終わりました。小節を押すと区間を選べます。")};
 
 /* ---------- 位置の表示 ---------- */
@@ -937,7 +966,7 @@ let seq=[],G=[],segT=[],total=0,plen=4;
 let TOV=null; /* テスト中のテンポ（♩＝） */
 const spbAt=m=>{let b=S.tempo[0][1];for(const [i,v] of S.tempo){if(i<=m)b=v;else break}const o=TOV||(mode==="tempo"&&!demoB&&mtBase());return 60/b*(o?S.tempo[0][1]/o:1)};
 function build(){
-  if(!S)return;const whole=from===1&&to===N;
+  if(!S)return;const whole=from===1&&to===N&&!DR;
   seq=[];if(whole&&S.order)seq=S.order.slice();else for(let m=from-1;m<=to-1;m++)seq.push(m);
   const hf=CFG.hand==="B"?-1:CFG.hand==="L"?1:0;
   G=[];segT=[];let t=0,bt=0;
@@ -950,7 +979,7 @@ function build(){
       const notes=all.filter((n,i)=>all.findIndex(x=>x.p===n.p)===i);for(const n of notes)n.d=Math.max(...all.filter(x=>x.p===n.p).map(x=>x.d));
       G.push(ornOf({si,m,beat,bt:bt+beat,t:t+beat*spb,x:anchorsX(m,beat),hx,notes}))});
     t+=S.M[m][4]*spb;bt+=S.M[m][4]});
-  segT.push(t);total=t;glissG(hf);featG();
+  segT.push(t);total=t;if(DR)drillCut();glissG(hf);featG();
   plen=seq.length<=4?seq.length:4;mtUI();
 }
 /* 装飾音：本来の音と同じまとまり（G）に付ける。orn=弾く必要がある装飾音（s=弾く順）、tr=トリルなど（くり返し弾いてよい音と、終わりの拍）、ar=アルペジオ */
@@ -1143,7 +1172,8 @@ function msOf(P,id){if(P.ms)return P.ms;const ms=P.ms={};
     const put=key=>{const e=ms[key]||(ms[key]=["",0,0]);e[0]=(e[0]+res).slice(-MSN);e[1]=x.ts};
     for(let m=x.m0-1;m<x.m1;m++){put(x.h+m);if(m<x.m1-1)put(x.h+m+"+")}}
   return ms}
-function logMeas(){const P=lp();if(!P||isBook(S.id))return;const ms=msOf(P,S.id),t=Date.now(),by=new Map();
+function logMeas(){const P=lp();if(!P||isBook(S.id)||DR)return; /* 提案の練習はゆっくり・一部だけなので、小節の出来には数えない */
+  const ms=msOf(P,S.id),t=Date.now(),by=new Map();
   G.forEach((g,i)=>{const x=by.get(g.si)||{m:g.m,end:true,hit:false,ok:true,gs:[]};by.set(g.si,x);x.gs.push(g);
     if(g.skip||i>=gi)x.end=false;if(g.notes.some(n=>n.st===1))x.hit=true;if(g.bad||g.notes.some(n=>n.st===2))x.ok=false});
   let any=false;
@@ -1157,7 +1187,7 @@ function logIss(m,k){const P=lp();if(!P)return;const d=today();P.is=P.is||{};con
   const ks=Object.keys(P.is).sort();while(ks.length>14)delete P.is[ks.shift()];if(SS)SS[k]=(SS[k]||0)+1;saveLog()}
 /* 練習の1回分（開始〜止めるまで）の記録。新しい SSMAX 回分 */
 let SS=null;
-const modeName=()=>testing?"テスト":mode==="tempo"?"テンポで":CFG.judge==="loose"?"弾いた所で・ゆるめ":"弾いた所で・厳しめ";
+const modeName=()=>testing?"テスト":DR?"提案の練習":mode==="tempo"?"テンポで":CFG.judge==="loose"?"弾いた所で・ゆるめ":"弾いた所で・厳しめ";
 function ssStart(){if(!S)return;SS={v:1,ts:Date.now(),d:today(),id:S.id,md:modeName(),h:CFG.hand,m0:from,m1:to,n:0,sec:0,e:0};LOG.ss=LOG.ss||[];LOG.ss.push(SS);while(LOG.ss.length>SSMAX)LOG.ss.shift();
   /* 小節ごとに、どちらの手の音があるか（1=右手 2=左手 3=両手 0=休み）。曲ごとの進み具合を、楽譜を開かずに出すため */
   if(!isBook(S.id))lp().hm=S.N.map(a=>(a.some(n=>!n[4]&&n[3]===0)?1:0)+(a.some(n=>!n[4]&&n[3]===1)?2:0)).join("")}
@@ -1203,6 +1233,7 @@ function addWrong(g,p,hand,ph){const m=g.m,k=rowOf[m],r=markG[k],geo=GEO[S.id],T
   if(acc)svg("text",{x:x-sp*.85,y:y+sp*.55,"text-anchor":"end"},w).textContent=acc;
   if(cut)svg("text",{x:x+sp*.95,y:y+6},w).textContent=y0<y?"↑":"↓"}
 function startPractice(){
+  if(DR&&DR.done)drillEnd(); /* 提案の練習が終わったら、次の「練習開始」（左ペダルも）は元の練習 */
   if(!S){say("先に曲を読み込んでください。");return}
   if(!G.length){say("この区間には弾く音がありません。");return}
   freeEnd();stopDemo();build();clearMarks();practicing=true;pass=1;errStat={};rhStat={};stStat={};actT=now();act=0;ssStart();resetPass(0);
@@ -1217,6 +1248,7 @@ function resetPass(startIdx){
   if(mode==="tempo"){waiting=true;cancelAnimationFrame(raf);setPos(-1,0,G[startIdx].m);
     say(`${CFG.rep?pass+"回目：":""}最初の音（${G[startIdx].m+1}小節）を弾くと、♩=${mtBpm()}${mtBase()||TOV?"":"（楽譜の速さ）"}で進み始めます。`)}
   else{setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m),G[gi].hx);say(`${CFG.rep?pass+"回目：":""}${G[gi].m+1}小節から弾いてください。弾いた所に合わせて進みます。`)}
+  if(DR){drillWin();drillSay()}
 }
 function nextMeasure(m){const i=seq.indexOf(m);return i>=0&&i+1<seq.length?seq[i+1]:-1}
 function stopPractice(msg){if(!practicing)return;logPass(false);actTick();actFlush();saveLog();SS=null;setTimeout(syncNow,500);
@@ -1318,7 +1350,7 @@ function advance(i,t){const g=G[i];{
       if(gap>Math.max(1.2,3*exp))R(phraseOf(g.si)).stop.push({g,gap})}
     g.done=t;gi=i+1;
     if(gi>=G.length){finishPass();return}
-    checkPhrase();setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m),G[gi].hx)}}
+    checkPhrase();setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m),G[gi].hx);if(DR)drillBeat(g)}}
 function checkPhrase(){const ph=phraseOf(G[Math.min(gi,G.length-1)].si);if(ph!==curPh){emit(curPh);curPh=ph;clearPh(ph)}}
 function wrongNote(g,p){g.bad=true;let best=g.notes[0];for(const n of g.notes)if(Math.abs(n.p-p)<Math.abs(best.p-p))best=n;countErr(g,best.hand);
   R(phraseOf(g.si)).wrong.push({g,p,exp:best});logErr(g,best.hand);addWrong(g,p,best.hand,phraseOf(g.si))}
@@ -1330,25 +1362,39 @@ function clearHot(){hotG.forEach(g=>g&&(g.textContent=""))}
 /* 練習している区間の小節の印だけ消す（ほかの区間で付いた印は残す） */
 /* まとめの印は曲ごとにこの端末に保存し（localStorage "pp-hot"）、曲を選び直した時・ページを開き直した時に戻す。
    新しいまとめでは、いま練習している区間の小節の印だけ付け直し、ほかの区間の印は残す。
-   1つの印：{k:"e"押し間違い|"r"リズム|"s"詰まり, m:小節(0から), b:拍, i:番号, h:"R"|"L"|null（片手だけの間違い）} */
+   1つの印：{k:"e"押し間違い|"r"リズム|"s"詰まり, m:小節(0から), b:拍, i:番号, h:"R"|"L"|null（片手だけの間違い）,
+   c:その時に練習していた手 "R"|"L"|"B", v:その時の速さ（楽譜の何倍の時間をかけていたか。リズムだけ）} */
 let HOT={};try{HOT=JSON.parse(localStorage.getItem("pp-hot")||"{}")||{}}catch(e){HOT={}}
 const saveHot=()=>{try{localStorage.setItem("pp-hot",JSON.stringify(HOT))}catch(e){}};
 function drawHot(){clearHot();if(!S)return;
   for(const x of (HOT[S.id]||[])){const m=x.m,M=S.M[m],r=hotG[rowOf[m]];if(!M||!r)continue;const gx=anchorsX(m,x.b);
-    if(x.k==="s"){svg("rect",{"data-m":m,class:"st",x:gx-34,y:M[2]+4,width:24,height:Math.max(0,M[3]-M[2]-8),rx:8},r);
-      svg("text",{"data-m":m,class:"st",x:gx-22,y:M[2]-8,"text-anchor":"middle"},r).textContent=ST_NUMS[x.i]}
-    else if(x.k==="r"){svg("rect",{"data-m":m,class:"rh",x:gx-20,y:M[2]+4,width:40,height:Math.max(0,M[3]-M[2]-8),rx:10},r);
-      svg("text",{"data-m":m,class:"rh",x:gx,y:M[3]+20,"text-anchor":"middle"},r).textContent=RH_NUMS[x.i]}
+    if(x.k==="s")svg("rect",{"data-m":m,class:"st",x:gx-34,y:M[2]+4,width:24,height:Math.max(0,M[3]-M[2]-8),rx:8},r);
+    else if(x.k==="r")svg("rect",{"data-m":m,class:"rh",x:gx-20,y:M[2]+4,width:40,height:Math.max(0,M[3]-M[2]-8),rx:10},r);
     else{const mid=(M[2]+M[3])/2;let xx=gx,y=M[2]+4,h=M[3]-M[2]-8;
       if(x.h==="R"){xx=handX(m,x.b,0);h=mid-M[2]-6}else if(x.h==="L"){xx=handX(m,x.b,1);y=mid+2;h=M[3]-mid-6}
-      svg("rect",{"data-m":m,x:xx-20,y,width:40,height:Math.max(0,h),rx:10},r);
-      svg("text",{"data-m":m,x:xx,y:M[2]-8,"text-anchor":"middle"},r).textContent=NUMS[x.i]}}}
+      svg("rect",{"data-m":m,x:xx-20,y,width:40,height:Math.max(0,h),rx:10},r)}}
+  /* 番号の札：段の一番上に白い帯を足して並べ（コード名・指番号・小節番号と重ならない）、その所まで点線でつなぐ。
+     重なる時は右へずらす。五線の外に置くので、小節を選ぶ操作とは重ならない。提案の練習の間は出さない */
+  const u=S.W/1240,w=60*u,h=32*u,lane=44*u,end=[];
+  rowBox.forEach(([top,ht],k)=>{rowEls[k].setAttribute("viewBox",`0 ${top} ${S.W} ${ht}`);rowEls[k].dataset.h=ht});if(DR)return;
+  for(const x of (HOT[S.id]||[]).filter(x=>S.M[x.m]).sort((p,q)=>p.m-q.m||p.b-q.b)){const k=rowOf[x.m],M=S.M[x.m],r=hotG[k];if(!r||!rowBox[k])continue;
+    const [top,ht]=rowBox[k],y0=top-lane+5*u;
+    if(end[k]==null){end[k]=0;rowEls[k].setAttribute("viewBox",`0 ${top-lane} ${S.W} ${ht+lane}`);rowEls[k].dataset.h=ht+lane;svg("rect",{class:"gap2",x:0,y:top-lane,width:S.W,height:lane},r)}
+    const cx=x.k==="s"?anchorsX(x.m,x.b)-22:x.k==="e"&&x.h?handX(x.m,x.b,x.h==="L"?1:0):anchorsX(x.m,x.b),x0=Math.min(S.W-w-2,Math.max(cx-w/2,end[k]));end[k]=x0+w+6*u;
+    const g=svg("g",{class:"bdg "+{s:"st",r:"rh",e:""}[x.k],role:"button","aria-label":`${where({m:x.m,beat:x.b})} ${KNM[x.k]}の練習を始める`},r);g._hot=x;g._cx=x0+w/2;
+    svg("line",{x1:x0+w/2,y1:y0+h,x2:cx,y2:x.k==="e"&&x.h==="L"?(M[2]+M[3])/2+2:M[2]+4},g).style.pointerEvents="none";
+    svg("rect",{class:"pad",x:x0-6*u,y:top-lane,width:w+12*u,height:lane+12*u},g);svg("rect",{x:x0,y:y0,width:w,height:h,rx:h/2},g);
+    svg("text",{x:x0+w/2,y:y0+h*.75,"text-anchor":"middle",style:`font-size:${23*u}px`},g).textContent={s:ST_NUMS,r:RH_NUMS,e:NUMS}[x.k][x.i]+"▸"}}
+const KNM={s:"詰まり",r:"リズム",e:"押し間違い"};
+/* 番号の札を押した時。となりの札と押せる範囲が重なる所は、近い方 */
+function hotTap(e){const b=e.target.closest&&e.target.closest(".bdg");if(!b||DR)return false;const el=b.closest("svg.row"),q=el.getBoundingClientRect(),x=(e.clientX-q.left)*S.W/q.width;
+  let best=b;for(const c of el.querySelectorAll(".bdg"))if(Math.abs(c._cx-x)<Math.abs(best._cx-x))best=c;drillStart(best._hot);return true}
 function showHot(L,RL,SL){if(!S)return;const ms=new Set(seq);
   const keep=(HOT[S.id]||[]).filter(x=>!ms.has(x.m)),add=[];
-  (SL||[]).forEach((x,i)=>add.push({k:"s",m:x.g.m,b:x.g.beat,i}));
-  (RL||[]).forEach((x,i)=>add.push({k:"r",m:x.g.m,b:x.g.beat,i}));
-  L.forEach((x,i)=>{const hx=x.g.hx||{},one=x.hands.size===1?[...x.hands][0]:null;add.push({k:"e",m:x.g.m,b:x.g.beat,i,h:one&&hx[one]!=null?one:null})});
-  HOT[S.id]=keep.concat(add);if(!HOT[S.id].length)delete HOT[S.id];saveHot();drawHot()}
+  (SL||[]).forEach((x,i)=>add.push({k:"s",m:x.g.m,b:x.g.beat,i,c:CFG.hand}));
+  const v=paceNow();(RL||[]).forEach((x,i)=>add.push({k:"r",m:x.g.m,b:x.g.beat,i,c:CFG.hand,h:x.hands.size===1?[...x.hands][0]:null,v:v&&+v.toFixed(2)}));
+  L.forEach((x,i)=>{const hx=x.g.hx||{},one=x.hands.size===1?[...x.hands][0]:null;add.push({k:"e",m:x.g.m,b:x.g.beat,i,c:CFG.hand,h:one&&hx[one]!=null?one:null})});
+  HOT[S.id]=keep.concat(add);if(!HOT[S.id].length)delete HOT[S.id];saveHot();fgKeep(drawHot);return add}
 function countErr(g,hand){if(mode!=="follow"||CFG.judge==="loose")return;const k=g.m*100+g.beat;const e=errStat[k]=errStat[k]||{g,n:0,passes:new Set(),hands:new Set()};e.n++;e.passes.add(pass);if(hand)e.hands.add(hand)}
 /* リズム：楽譜のテンポではなく、続く3つの音の入りの間隔の比（前の間隔：後の間隔）を楽譜と比べる。
    時刻のずれだけを見ると、細かい音では付点を均等に弾いても差が小さく（♩=60 の16分音符で約0.13秒）見落とすため、比で見る。
@@ -1371,8 +1417,8 @@ function rhythmScan(P){const ev=new Map();
          両手合わせた流れも、右手と左手のわずかなずれが混ざるのでゆるく見る */
       const broken=Math.abs(d)>=(h?Math.max(.15,Math.min(.2,.045/(a1+a2))):Math.max(.2,.06/(a1+a2)));
       const kind=Math.abs(f-.5)<.08?"uneven":(f-.5)*(fa-.5)<0&&Math.abs(fa-.5)>=.08?"rev":Math.abs(fa-.5)<Math.abs(f-.5)?"even":"over";
-      const x=ev.get(B.g);if(!x)ev.set(B.g,{g:B.g,broken,kind,dev:d*(C.g.bt-A.g.bt)});
-      else if(broken&&!x.broken){x.broken=true;x.kind=kind;x.dev=d*(C.g.bt-A.g.bt)}}}
+      const x=ev.get(B.g);if(!x)ev.set(B.g,{g:B.g,broken,kind,dev:d*(C.g.bt-A.g.bt),hs:broken&&h?[h]:[]});
+      else if(broken){if(h)x.hs.push(h);if(!x.broken){x.broken=true;x.kind=kind;x.dev=d*(C.g.bt-A.g.bt)}}}}
   const all=[...ev.values()],bad=all.filter(x=>x.broken),kinds={};for(const x of bad)kinds[x.kind]=(kinds[x.kind]||0)+1;
   return {n:all.length,bad,kinds,all:all.length>=6&&bad.length>=RH_ALL*all.length}}
 function rhAllText(r){const k=Object.entries(r.kinds).sort((a,b)=>b[1]-a[1])[0][0];
@@ -1384,8 +1430,8 @@ let rhStat={};
 const RH_NUMS="ⒶⒷⒸ";
 function rhythmPass(){if(mode!=="follow"||CFG.judge==="loose"||testing)return;
   const r=rhythmScan(G);logRh(r);
-  for(const v of r.bad){const B=v.g,key=B.m*100+B.beat;const x=rhStat[key]=rhStat[key]||{g:B,n:0,passes:new Set(),dev:0,kinds:{}};
-    x.n++;x.passes.add(pass);x.dev+=v.dev;x.kinds[v.kind]=(x.kinds[v.kind]||0)+1}
+  for(const v of r.bad){const B=v.g,key=B.m*100+B.beat;const x=rhStat[key]=rhStat[key]||{g:B,n:0,passes:new Set(),dev:0,kinds:{},hands:new Set()};
+    x.n++;for(const h of v.hs)x.hands.add(h);x.passes.add(pass);x.dev+=v.dev;x.kinds[v.kind]=(x.kinds[v.kind]||0)+1}
   if(r.all){const c=document.createElement("div");c.className="card new hot";
     c.innerHTML=`<div class="when">リズム${CFG.rep?` ・ ${pass}回目`:""}</div><p><b class="r">全体にリズムが楽譜と違います</b>：${rhAllText(r)}（${r.n}か所中${r.bad.length}か所）</p>`;
     const cards=$("cards");cards.querySelectorAll(".card.new").forEach(x=>x.classList.remove("new"));cards.prepend(c);$("fbempty").hidden=true}}
@@ -1415,18 +1461,103 @@ function emitHot(){const L=Object.values(errStat).filter(x=>x.n>=2).sort((a,b)=>
   /* 詰まった所とその前後の音は、リズムの方からは外す（同じ所を2度言わない） */
   {const near=new Set();for(const x of SL){const i=G.indexOf(x.g);for(const j of [i-1,i,i+1])if(G[j])near.add(G[j].m*100+G[j].beat)}
    const keep=RL.filter(x=>!near.has(x.g.m*100+x.g.beat));RL.length=0;RL.push(...keep)}
+  const A=showHot(L,RL,SL),of=(k,i)=>A.findIndex(x=>x.k===k&&x.i===i);
+  /* まとめの1行。押すと、その所の提案の練習が始まる */
+  const line=(k,i,t)=>`<button class="adv" data-a="${of(k,i)}"><span class="no ${{s:"st",r:"rh",e:""}[k]}">${{s:ST_NUMS,r:RH_NUMS,e:NUMS}[k][i]}</span> ${t} <em>▸</em></button>`;
+  /* すすめる練習は1つだけ：3回のうち一番多くの回で出た所（同じなら 押し間違い → 詰まり → リズム の順） */
+  const top=[["e",L],["s",SL],["r",RL]].filter(x=>x[1].length).sort((p,q)=>q[1][0].passes.size-p[1][0].passes.size)[0],fx=top&&A[of(top[0],0)];
   const c=document.createElement("div");c.className="card new hot";
-  c.innerHTML=`<div class="when">${pass-2}〜${pass}回目のまとめ ・ 押し間違いが多い所</div>`+(L.length?L.map((x,i)=>`<p><span class="no">${NUMS[i]}</span> <b class="r">${where(x.g)}</b>　3回のうち${x.passes.size}回で間違い（計${x.n}回）</p>`).join(""):`<p>くり返し間違える所はありませんでした</p>`)+
-    `<div class="when">リズムがくずれやすい所（詰まった所は除く）</div>`+(RL.length?RL.map((x,i)=>`<p><span class="no rh">${RH_NUMS[i]}</span> <b>${where(x.g)}</b>　${rhText(x)}</p>`).join(""):`<p>リズムはおおむね楽譜どおりでした</p>`)+
-    `<div class="when">詰まることが多い所（その音の前で手が止まる・遅れる）</div>`+(SL.length?SL.map((x,i)=>`<p><span class="no st">${ST_NUMS[i]}</span> <b>${where(x.g)}</b>の前　3回のうち${x.passes.size}回で詰まりました（平均${(x.sec/x.n).toFixed(1)}秒おくれ）</p>`).join(""):`<p>くり返し詰まる所はありませんでした</p>`);
-  showHot(L,RL,SL);
+  c.innerHTML=`<div class="when">${pass-2}〜${pass}回目のまとめ</div>`+
+    (fx?`<div class="first"><p><b>まずはこの練習</b><br><span class="no ${{s:"st",r:"rh",e:""}[fx.k]}">${{s:ST_NUMS,r:RH_NUMS,e:NUMS}[fx.k][0]}</span> <b>${where({m:fx.m,beat:fx.b})}</b>の${KNM[fx.k]}<br>${drillPlan(fx).how}</p><button class="pri" data-a="${of(fx.k,0)}">この練習を始める</button></div><div class="when">ほかの所も、押すとその練習が始まります</div>`:"")+
+    `<div class="when">押し間違いが多い所</div>`+(L.length?L.map((x,i)=>line("e",i,`<b class="r">${where(x.g)}</b>　3回のうち${x.passes.size}回で間違い（計${x.n}回）`)).join(""):`<p>くり返し間違える所はありませんでした</p>`)+
+    `<div class="when">リズムがくずれやすい所（詰まった所は除く）</div>`+(RL.length?RL.map((x,i)=>line("r",i,`<b>${where(x.g)}</b>　${rhText(x)}`)).join(""):`<p>リズムはおおむね楽譜どおりでした</p>`)+
+    `<div class="when">詰まることが多い所（その音の前で手が止まる・遅れる）</div>`+(SL.length?SL.map((x,i)=>line("s",i,`<b>${where(x.g)}</b>の前　3回のうち${x.passes.size}回で詰まりました（平均${(x.sec/x.n).toFixed(1)}秒おくれ）`)).join(""):`<p>くり返し詰まる所はありませんでした</p>`);
+  c.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{if(!DR)drillStart(A[+b.dataset.a])});
   const cards=$("cards");cards.querySelectorAll(".card.new").forEach(x=>x.classList.remove("new"));cards.prepend(c);$("fbempty").hidden=true;$("fb").scrollTop=0;$("fb").scrollLeft=0}
-function finishPass(){emit(curPh);rhythmPass();stopPass();logPass(true);
+function finishPass(){if(DR){drillPass();return}
+  emit(curPh);rhythmPass();stopPass();logPass(true);
   if(testing){testResult();stopPractice();return}
   if(mode==="follow"&&CFG.judge!=="loose"&&CFG.rep&&pass%3===0){emitHot();errStat={};rhStat={};stStat={}}
   if(CFG.rep&&practicing){pass++;$("rep").textContent=`反復 ON・${pass}回目`;
     setTimeout(()=>{if(practicing)resetPass(0)},mode==="tempo"?600:300)}
   else stopPractice("最後まで弾きました。")}
+
+/* ---------- 提案の練習 ----------
+   まとめの印（HOT の1つ）から、その所の練習を段階に分けて作る。3回できたら次の段階へ進む。
+   詰まり＝前後1拍だけ → 1つ前の小節からつなげる／押し間違い＝その手だけで指番号を見ながら／
+   リズム＝お手本を聞いてから、片手でメトロノームに合わせてゆっくり／
+   両手で崩れる（右手も左手もその小節が弾けている時の、押し間違いと詰まり）＝1拍ずつ止まりながら両手で → 止まらずに
+   段階：{h:手, a,b:弾く範囲（曲の頭からの拍）, t:説明, stop:1拍ずつ止まる, flow:詰まらないことも条件, tempo:お手本とメトロノームを使う} */
+const DN=3; /* 何回できたら次へ進むか */
+const handN={R:"右手",L:"左手",B:"両手"};
+function drillPlan(x){const m=x.m,A=[0];S.M.forEach((M,i)=>A.push(A[i]+M[4]));const t=A[m]+x.b,U=mtGrid(m).u,c=x.c||CFG.hand;
+  const on=(h,a,b)=>{const o=new Set();for(let i=Math.max(0,a);i<=Math.min(N-1,b);i++)for(const n of S.N[i])if(!n[4]&&(h==="B"||n[3]===(h==="L"?1:0)))o.add(+(A[i]+n[0]).toFixed(3));return [...o].sort((p,q)=>p-q)};
+  /* 前後1拍（1拍の中に音が無ければ、すぐ前・すぐ後の音まで） */
+  const near=h=>{const o=on(h,m-1,m+1),bf=o.filter(v=>v<t-1e-3),af=o.filter(v=>v>t+1e-3);
+    return [bf.length?Math.min(bf[bf.length-1],...bf.filter(v=>v>=t-U-1e-3)):t,af.length?Math.max(af[0],...af.filter(v=>v<=t+U+1e-3)):t]};
+  const bar=h=>{const o=on(h,m,m);return o.length?[o[0],o[o.length-1]]:[t,t]};
+  const hands=h=>h?[h]:c!=="B"?[c]:["R","L"].filter(q=>on(q,m,m).length);
+  const P=lp(),ms=P&&!isBook(S.id)?msOf(P,S.id):{},good=h=>{const e=ms[h+m];return !!e&&[...e[0].slice(-5)].filter(v=>v==="1").length>=4};
+  if(x.k!=="r"&&c==="B"&&good("R")&&good("L")&&on("R",m,m).length&&on("L",m,m).length){const [a,b]=bar("B");
+    return {name:"両手で合わせる練習",how:"片手ずつは弾けているので、1拍ずつ止まりながら、両手でゆっくり合わせます。",steps:[{h:"B",a,b,stop:true,t:"1拍ずつ止まりながら、両手で合わせる"},{h:"B",a,b,flow:true,t:"止まらずに、両手でゆっくり続ける"}]}}
+  if(x.k==="s"){const [a,b]=near(c),o=on(c,m-1,m),e=Math.max(b,bar(c)[1]),st=[{h:c,a,b,flow:true,t:"詰まった所の前後1拍だけを、ゆっくり"}];
+    const link=o.length&&o[0]<a-1e-3,pm=link&&o[0]<A[m]-1e-3;if(link||e>b+1e-3)st.push({h:c,a:Math.min(a,o[0]??a),b:e,flow:true,t:pm?"1つ前の小節からつなげる":"小節の頭からつなげる"});
+    return {name:"詰まった所の練習",how:`前後1拍だけを、ゆっくり${DN}回。弾けたら${pm?"1つ前の小節":"小節の頭"}からつなげます。`,steps:st}}
+  if(x.k==="r"){const hs=hands(x.h),b0=S.tempo[0][1];
+    return {name:"リズムの練習",how:`お手本を聞いてから、${hs.map(h=>handN[h]).join("、")}だけでメトロノームに合わせてゆっくり${DN}回。`,bpm:Math.max(24,Math.min(.8,.8/(x.v||1.4))*b0),
+      steps:hs.map(h=>{const p=near(h),q=bar(h);return {h,a:Math.min(p[0],q[0]),b:Math.max(p[1],q[1]),tempo:true,t:`${handN[h]}だけで、メトロノームに合わせてゆっくり`}})}}
+  const hs=hands(x.h);
+  return {name:"押し間違いの練習",how:`${hs.map(h=>handN[h]).join("、")}だけで、指番号を確かめながらゆっくり${DN}回。`,fg:!isBook(S.id),
+    steps:hs.map(h=>{const [a,b]=bar(h);return {h,a,b,fg:true,t:`${handN[h]}だけで、指番号を確かめながらゆっくり`}})}}
+const drillNow=()=>DR&&DR.P.steps[DR.i];
+function drillStart(x){if(!S||testing)return;const P=drillPlan(x),m=x.m;stopAll();tapState=0;fgClose();
+  const A=[0];S.M.forEach((M,i)=>A.push(A[i]+M[4]));
+  DR={x,P,A,i:0,ok:0,msg:"",done:false,fg:!!P.fg,bpm:P.bpm,cfg:{hand:CFG.hand,judge:CFG.judge,rep:CFG.rep},mode,from,to,top:$("score").scrollTop,mt:MT.on};
+  CFG.judge="strict";CFG.rep=true;repUI();$("rep").disabled=true;$("score").classList.add("drill");drillStep(0)}
+function drillStep(i){stopPractice();stopDemo();const d=DR,s=d.P.steps[i],A=d.A;d.i=i;d.ok=0;d.msg="";d.done=false;
+  CFG.hand=s.h;mode=s.tempo?"tempo":"follow";TOV=s.tempo?d.bpm:null;pressSeg("hands","h",s.h);pressSeg("mode","v",mode);
+  let a=0,b=0;while(a<N-1&&A[a+1]<=s.a+1e-3)a++;while(b<N-1&&A[b+1]<=s.b+1e-3)b++;
+  setRange(a+1,b+1);fgKeep(fgDraw);drillDraw();
+  if(s.tempo){if(!MT.on)mtStart();else mtRetime(true);startDemo()}else{if(MT.on&&!d.mt)mtStop();startPractice()}}
+/* 区間のうち、弾く範囲だけを残す（build から呼ぶ） */
+function drillCut(){const s=drillNow(),o=DR.A[from-1],a=s.a-o,b=s.b-o;
+  G=G.filter(g=>g.bt>=a-2e-3&&g.bt<=b+2e-3);for(const g of G)g.bk=g.si+":"+Math.floor((g.beat+mtLead(g.m))/mtGrid(g.m).u+1e-6);
+  DR.t0=G.length?G[0].t:0;const l=G[G.length-1];if(l)total=Math.min(total,l.t+Math.min(mtGrid(l.m).u,Math.max(...l.notes.map(n=>n.d),.5))*spbAt(l.m)) /* 最後の音は1拍まで待つ */}
+const drillFg=e=>{const s=drillNow();if(!s||!s.fg||e.h!==(s.h==="L"?1:0))return false;const t=DR.A[e.m]+e.beat;return t>=s.a-2e-3&&t<=s.b+2e-3};
+/* 弾く範囲を黄色で示す。1拍ずつ止まる時は拍ごとに分け、いまの拍を濃くする */
+function drillWin(){document.querySelectorAll(".dw").forEach(e=>e.remove());const s=drillNow();if(!s)return;const by=new Map();
+  for(const g of G){const k=s.stop?g.bk:g.si;(by.get(k)||by.set(k,[]).get(k)).push(g)}
+  const cur=G[Math.min(gi,G.length-1)],ks=[...by.values()];
+  for(const [k,L] of by){const nx=ks[ks.indexOf(L)+1],xn=nx&&nx[0].m===L[0].m?Math.min(...nx.flatMap(g=>Object.values(g.hx)))-22:1e9;const m=L[0].m,M=S.M[m],r=rowEls[rowOf[m]],xs=L.flatMap(g=>Object.values(g.hx)),mid=(M[2]+M[3])/2,x0=Math.max(M[0],Math.min(...xs)-20),x1=Math.max(x0+10,Math.min(M[1],xn,Math.max(...xs)+24));
+    const y=s.h==="L"?mid+2:M[2],h=(s.h==="B"?M[3]:s.h==="R"?mid-2:M[3])-y;
+    r.insertBefore(svg("g",{class:"dw"}),hotG[rowOf[m]]).appendChild(svg("rect",{x:x0,y,width:x1-x0,height:h,rx:8,class:s.stop&&practicing&&cur&&cur.bk===k?"on":""}))}}
+/* 1拍ずつ止まる練習で、次の拍に入る時 */
+function drillBeat(g){const s=drillNow(),nx=G[gi];if(!s.stop||nx.bk===g.bk)return;drillWin();
+  say(`ここで止まって、次の拍の音（${[...new Set(nx.notes.map(n=>nm(n.p,nx.m)))].join("・")}）を確かめてから弾いてください。`)}
+function drillSay(){const s=drillNow();say(s.tempo?`メトロノーム（♩=${mtBpm()}）に合わせて、${handN[s.h]}で最初の音を弾くと始まります。`:s.stop?"黄色の濃い所を弾いたら、いったん止まってください。":"黄色の所だけを、間違えない速さでゆっくり弾いてください。")}
+function drillPass(){const s=drillNow(),d=DR;logPass(false);if(SS)SS.n++;let why="";
+  const miss=Object.values(recs).reduce((a,r)=>a+r.miss.length+r.wrong.length,0),bad=G.find(g=>g.bad);
+  if(s.tempo){const R2=rhythmScan(G).bad;if(miss)why=`抜けた音・違う音が${miss}か所ありました`;else if(R2.length)why=`${where(R2[0].g)}：${rhText({kinds:{[R2[0].kind]:1},dev:R2[0].dev})}`}
+  else if(bad)why=`${where(bad)}で弾き直しがありました`;
+  else if(s.flow){const q=[];for(let i=1;i<G.length;i++){const e=G[i].t-G[i-1].t,a=G[i].first-G[i-1].first;if(e>0&&a>0)q.push(a/e)}
+    q.sort((a,b)=>a-b);const st=q.length?stuckScan(G,q[(q.length-1)>>1]):[];if(st.length)why=`${where(st[0].g)}の前で詰まりました`}
+  if(why){d.msg=why+"。もう少しゆっくりで大丈夫です。"}else{d.ok++;d.msg="弾けました。"}
+  if(d.ok<DN){pass++;drillDraw();setTimeout(()=>{if(practicing&&DR===d)resetPass(0)},s.tempo?600:300);return}
+  stopPractice();
+  if(d.i+1<d.P.steps.length){d.msg=`${DN}回弾けました。次の段階に進みます。`;drillDraw();const i=d.i;setTimeout(()=>{if(DR===d&&d.i===i&&d.ok>=DN)drillStep(i+1)},1200)}
+  else{d.done=true;drillDraw();$("go").textContent="● 元の練習へ";say("提案の練習が終わりました。「元の練習に戻る」か左のペダルで、元の区間の練習を始められます。")}}
+function drillDraw(){const d=DR,s=drillNow(),n=d.P.steps.length,box=$("drill");box.hidden=false;
+  const last=d.i+1>=n;
+  box.innerHTML=`<div class="t"><b>${d.done?"できました":n>1?`${d.i+1}／${n}　${s.t}`:s.t}</b><span>${where({m:d.x.m,beat:d.x.b})}　${d.P.name}${d.msg&&!d.done?`　・　${d.msg}`:""}</span></div>
+    <div class="d" role="img" aria-label="${DN}回のうち${d.ok}回弾けました">${Array.from({length:DN},(_,i)=>`<i class="${i<d.ok?"ok":""}"></i>`).join("")}</div>
+    ${d.done?`<button id="dragain">もう一度</button>`:last?"":`<button id="drnext">次の段階へ</button>`}<button id="drend" class="${d.done?"pri":""}">元の練習に戻る</button>`;
+  $("drend").onclick=()=>{const go=d.done;stopAll();if(go)startPractice()};
+  if(d.done)$("dragain").onclick=()=>drillStep(0);else if(!last)$("drnext").onclick=()=>drillStep(d.i+1);
+  sizeRows()}
+function drillEnd(){const d=DR;if(!d)return;stopPractice();stopDemo();if(MT.on&&!d.mt)mtStop();
+  DR=null;TOV=null;Object.assign(CFG,d.cfg);mode=d.mode;repUI();$("rep").disabled=false;pressSeg("hands","h",CFG.hand);pressSeg("mode","v",mode);
+  $("score").classList.remove("drill");$("drill").hidden=true;$("go").textContent="● 練習開始";document.querySelectorAll(".dw").forEach(e=>e.remove());clearMarks();
+  fgDraw();setRange(d.from,d.to);sizeRows();$("score").scrollTop=d.top;mtRetime(true);say("元の練習に戻りました。「練習開始」で始められます。")}
 
 /* 曲のテンポで進むモード */
 const win=()=>Math.max(.12,Math.min(.3,spbAt(seq[0])*.4));
@@ -1538,7 +1669,7 @@ function expressCheck(ph){const K=S&&S.marks;if(!K)return [];
 /* ---------- フレーズごとの指摘 ---------- */
 function where(g){const b=Math.floor(g.beat+1e-6)+1,f=g.beat-Math.floor(g.beat+1e-6);return `${g.m+1}小節${b}拍目${f>0.4&&f<0.6?"の裏":""}`}
 const fmtBeat=d=>d>=.9?d.toFixed(1).replace(/\.0$/,""):d>=.6?"3/4":d>=.4?"1/2":d>=.3?"1/3":"1/4";
-function emit(ph){const r=recs[ph];if(!r)return;const L=[];
+function emit(ph){const r=recs[ph];if(!r||DR)return;const L=[];
   for(const w of r.wrong){const same=((w.p-w.exp.p)%12+12)%12===0;
     L.push(`<b class="r">${HN[w.exp.hand]}</b> ${where(w.g)}：${nm(w.exp.p,w.g.m)} のところで ${same?"オクターブ違いの ":""}${nm(w.p,w.g.m)}`)}
   const seen=new Set();
@@ -1622,6 +1753,7 @@ function doAct(a){
   if(a==="demo"){demoOn?stopDemo():startDemo();return}
   if(!practicing){if(a==="restart")startPractice();return}
   if(a==="restart"){logMeas();resetPass(0);say("区間の頭に戻りました。");return}
+  if(DR){say("提案の練習中は、段の移動はできません。");return}
   const k=rowOf[G[Math.min(gi,G.length-1)].m];const target=a==="prev"?k-1:k+1;
   const idx=G.findIndex(g=>rowOf[g.m]===target);if(idx<0){say(a==="prev"?"これより前の段は区間に入っていません。":"これより後の段は区間に入っていません。");return}
   emit(curPh);logMeas();resetPass(idx)}
@@ -1681,14 +1813,15 @@ function voice(p,t,dur,vel){let k=null,bd=99;for(const q in buf){const d=Math.ab
 
 /* ---------- お手本 ---------- */
 let demoOn=false,demoB=false,dq=[],dqi=0,dt0=0,dtimer=0,draf=0;
-async function startDemo(){if(!S)return;stopPractice();
+async function startDemo(){if(!S)return;stopPractice();const dr=DR,di=DR&&DR.i;
   try{await ensureAudio()}catch(e){say("音を出せませんでした。もう一度押してください。");return}
-  demoB=true;build();const hv=CFG.hand==="B"?-1:CFG.hand==="L"?1:0;dq=[];
+  if(dr!==DR||(DR&&DR.i!==di))return;
+  demoB=true;build();const T0=DR?DR.t0:0,hv=CFG.hand==="B"?-1:CFG.hand==="L"?1:0;dq=[];
   seq.forEach((m,i)=>{const spb=spbAt(m);for(const n of S.N[m]){if(hv>=0&&n[3]!==hv)continue;if(n[4]&&i>0&&seq[i-1]===m-1)continue;
-    const tt=segT[i]+n[0]*spb;if(tt>=total)continue;if(dq.some(q=>q.p===n[2]&&Math.abs(q.t-tt)<1e-6))continue;dq.push({t:tt,dur:Math.min(n[1]*spb,total-tt),p:n[2],v:n[5]!=null?n[5]:.65,i,h:n[3],b:n[0]})}});
+    const tt=segT[i]+n[0]*spb;if(tt>=total||tt<T0-1e-3)continue;if(dq.some(q=>q.p===n[2]&&Math.abs(q.t-tt)<1e-6))continue;dq.push({t:tt,dur:Math.min(n[1]*spb,total-tt),p:n[2],v:n[5]!=null?n[5]:.65,i,h:n[3],b:n[0]})}});
   ornDemo(hv);
-  dq.sort((a,b)=>a.t-b.t);dqi=0;dt0=ctx.currentTime+.15+Math.max(0,-(dq.length?dq[0].t:0));demoOn=true;$("demo").textContent="■ 止める";
-  say(`${from===1&&to===N?"全体":from+"〜"+to+"小節"}のお手本を${{R:"右手",L:"左手",B:"両手"}[CFG.hand]}で再生中`);
+  dq.sort((a,b)=>a.t-b.t);dqi=0;dt0=ctx.currentTime+.15-T0+Math.max(0,T0-(dq.length?dq[0].t:T0));demoOn=true;$("demo").textContent="■ 止める";
+  say(`${from===1&&to===N?"全体":from+"〜"+to+"小節"}のお手本を${DR?"ゆっくり":""}${{R:"右手",L:"左手",B:"両手"}[CFG.hand]}で再生中`);
   dtimer=setInterval(pump,25);pump();draf=requestAnimationFrame(dtick)}
 /* お手本の装飾音：前打音は拍の直前に、トリルは2つの音を交互に、アルペジオは下から順に、グリッサンドは白鍵を続けて鳴らす */
 function ornDemo(hv){const E=ORN[S.id]||[],add=[];
@@ -1704,13 +1837,14 @@ function ornDemo(hv){const E=ORN[S.id]||[],add=[];
       const W=[];for(let p=a+(up?1:-1);p!==z;p+=up?1:-1)if(!BLK.has(p%12))W.push(p);const t2=Math.max(t1+(T-t1)*.4,T-.05*W.length),st=(T-t2)/W.length;W.forEach((p,j)=>add.push({t:t2+j*st,dur:st*1.5,p,v:v*.7}))}}});
   dq.push(...add)}
 function pump(){const ah=ctx.currentTime+.25;while(dqi<dq.length&&dt0+dq[dqi].t<=ah){const e=dq[dqi++];voice(e.p,dt0+e.t,e.dur,e.v)}}
-function dtick(){if(!demoOn)return;const st=ctx.currentTime-dt0;if(st>total+.3){stopDemo();say("お手本の再生が終わりました。");return}
-  let si=0;while(si<seq.length-1&&st>=segT[si+1])si++;const m=seq[si];
+function dtick(){if(!demoOn)return;const st=ctx.currentTime-dt0;if(st>total+.3){stopDemo();if(DR&&!DR.done){startPractice();return}say("お手本の再生が終わりました。");return}
+  let si=0;while(si<seq.length-1&&st>=segT[si+1]-1e-3)si++;const m=seq[si];
   setPos(m,anchorsX(m,Math.max(0,(st-segT[si])/spbAt(m))),seq[si+1]??-1);draf=requestAnimationFrame(dtick)}
 function stopDemo(){if(!demoOn)return;demoOn=demoB=false;clearInterval(dtimer);cancelAnimationFrame(draf);$("demo").textContent="▶ お手本";
   const t=ctx.currentTime;for(const v of live){try{v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,.05);v.s.stop(t+.3)}catch(e){}}showIdle()}
 $("demo").onclick=()=>demoOn?stopDemo():startDemo();
-function stopAll(){if(!practicing)freeEnd();stopPractice();stopDemo()}
+function halt(){if(!practicing)freeEnd();stopPractice();stopDemo()}
+function stopAll(){halt();drillEnd()}
 
 /* ---------- メトロノーム ---------- */
 /* 速さは「曲の最初のテンポが♩＝いくつか」で曲ごとに覚える（CFG.mt[id].b）。途中でテンポが変わる曲は同じ割合で変わり、画面には選んだ区間の始めの速さを出す。
@@ -1764,7 +1898,7 @@ function mtSnap(g,t){if(!MT.on||MT.q||MT.quiet)return 0;let l=null;for(const x o
 function mtSync(){if(!MT.on||MT.quiet)return;mtDrop();MT.q=[];let k=0,G=null;
   seq.forEach((m,si)=>{G=mtGrid(m);const ld=mtLead(m),len=S.M[m][4],spb=spbAt(m);k=Math.ceil(ld/G.st-1e-6);
     for(;k*G.st-ld<len-1e-6;k++)MT.q.push({t:t0+segT[si]+(k*G.st-ld)*spb,k:k>=G.bar&&!mtCfg().s?k%G.bar||G.sub:k,G})}); /* 拍子より長い小節（余った拍）には頭の音を付けない */
-  MT.end={t:t0+total,k:k%G.bar};
+  MT.end={t:t0+segT[seq.length],k:k%G.bar};
   const l=MT.sch[MT.sch.length-1],gap=.4*mtGrid().st*spbAt(seq[0]),n0=now();MT.qi=MT.q.findIndex(x=>x.t>=n0-.03&&!(l&&x.t-l.t<gap));if(MT.qi<0)MT.qi=MT.q.length;mtPump()}
 function mtPump(){if(!MT.on||!ctx||!S||!seq.length)return;
   if(demoOn){if(!MT.quiet){mtDrop();MT.quiet=true;MT.q=null}return}
@@ -1786,7 +1920,7 @@ const mtVol=()=>{const v=CFG.mtVol??70;return v/100*(v/100)*1.6};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)mtStop()});
 /* 速さを変える。「テンポで」の練習中は、楽譜の進み方も変わるので区間の頭からやり直す */
 function mtTempo(v){if(!S)return;if(testing){say("テスト中は速さを変えられません。");return}
-  const s=mtScore(),b=S.tempo[0][1];mtSet({b:v==null?null:Math.max(30,Math.min(240,Math.round(v)))*b/s});mtRetime();mtUI();
+  const s=mtScore(),b=S.tempo[0][1],nb=v==null?null:Math.max(30,Math.min(240,Math.round(v)))*b/s;if(DR&&TOV)DR.bpm=TOV=nb||b;else mtSet({b:nb});mtRetime();mtUI();
   if(mode==="tempo"&&practicing){clearTimeout(MT.deb);if(waiting){const i=gi;build();resetPass(i)}
     else MT.deb=setTimeout(()=>{if(!practicing||mode!=="tempo"||testing)return;if(!waiting)logPass(false);build();clearMarks();resetPass(0);say(`速さを ♩=${mtBpm()} に変えました。区間の頭の音を弾くと始まります。`)},500)}}
 function mtUI(){if(!S||!S.tempo)return;const v=mtBpm(),{u,sub}=mtGrid(),org=Math.round(mtScore());
@@ -1813,9 +1947,9 @@ $("mtvol").oninput=()=>{CFG.mtVol=+$("mtvol").value;saveCfg();if(MT.g)MT.g.gain.
 
 /* ---------- ボタン類 ---------- */
 function seg(id,key,val,fn){const bs=[...$(id).querySelectorAll("button")];const set=v=>bs.forEach(b=>b.setAttribute("aria-pressed",b.dataset[key]===v));set(val);
-  bs.forEach(b=>b.onclick=()=>{set(b.dataset[key]);fn(b.dataset[key])})}
+  bs.forEach(b=>b.onclick=()=>{const v=b.dataset[key];set(v);fn(v);set(v)})} /* 提案の練習を終える時に元の選択へ戻るので、そのあとでもう一度付ける */
 seg("mode","v",CFG.mode,v=>{stopAll();mode=CFG.mode=v;saveCfg();say(v==="follow"?"弾いた所に合わせて進むモードです。":"決めた速さ（「メトロノーム」の横の「♩=」）で進むモードです。最初の音を弾くと動き始めます。")});
-seg("judge","j",CFG.judge,v=>{CFG.judge=v;saveCfg();say(v==="strict"?"厳しめ：今の場所の音を全部弾くまで進みません。":"ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます。")});
+seg("judge","j",CFG.judge,v=>{if(DR)stopAll();CFG.judge=v;saveCfg();say(v==="strict"?"厳しめ：今の場所の音を全部弾くまで進みません。":"ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます。")});
 seg("hands","h",CFG.hand,v=>{const d=demoOn;stopAll();CFG.hand=v;saveCfg();build();showIdle();if(d)startDemo()});
 const repUI=()=>{$("rep").setAttribute("aria-pressed",CFG.rep);$("rep").textContent=CFG.rep?"反復 ON":"反復 OFF"};repUI();
 $("rep").onclick=()=>{CFG.rep=!CFG.rep;saveCfg();repUI()};
@@ -2129,7 +2263,7 @@ $("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=
 $("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
 window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 setTimeout(()=>{try{initMIDI()}catch(e){}},300);
-window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,st:()=>stStat,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,geo:()=>GEO[S.id],S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,fg:()=>FG,fga:()=>FGA,dq:()=>dq};
+window.PP={hot:x=>{if(x){HOT[S.id]=x;fgKeep(drawHot)}return HOT[S.id]},drill:()=>DR,plan:x=>drillPlan(x),flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,st:()=>stStat,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,geo:()=>GEO[S.id],S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,fg:()=>FG,fga:()=>FGA,dq:()=>dq};
 
 /* 起動 */
 (async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();if(PASS)await Promise.race([syncRun(syncPull),new Promise(r=>setTimeout(r,4000))]);await refreshList();
