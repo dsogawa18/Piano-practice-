@@ -93,6 +93,28 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 #drill .d{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--sub)}
 #drill .d i{width:22px;height:22px;border-radius:50%;border:2px solid #13804a}
 #drill .d i.ok{background:#13804a}
+/* テンポを上げる練習 */
+#up{flex:none;display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;padding:8px 16px;background:#eef3fb;border-top:1px solid #c8d6ec;border-bottom:1px solid #c8d6ec}
+#up[hidden]{display:none}
+#up .v{flex:none;font-size:28px;line-height:1.2;font-weight:700;font-variant-numeric:tabular-nums}
+#up .v small{display:block;font-size:13px;font-weight:400;color:var(--sub)}
+#up .t{flex:1;min-width:260px}
+#up .t b{display:block;font-size:17px}
+#up .t span{font-size:14px;color:var(--sub)}
+#up .d{display:flex;gap:6px}
+#up .d i{width:22px;height:22px;border-radius:50%;border:2px solid #1f5fc4}
+#up .d i.ok{background:#1f5fc4}
+.upm{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:13px;color:var(--sub)}
+#up .upm{width:100%}
+.upm span{min-width:52px;padding:3px 6px;border:2px solid transparent;border-radius:7px;background:#fff;text-align:center;line-height:1.25;font-variant-numeric:tabular-nums}
+.upm span b{display:block;font-size:15px;color:var(--ink)}
+.upm span.s1{background:#cfe0f8}.upm span.s2{background:#94b9ee}.upm span.s3{background:#1f5fc4}
+.upm span.s2{color:var(--ink)}.upm span.s3,.upm span.s3 b{color:#fff}
+.upm span.sel{border-color:var(--ink)}.upm span.bad{border-color:var(--red)}
+#upbody p{margin:0;font-size:15px}
+#upbody .w{font-size:14px;color:var(--sub)}
+#upbody .big{font-size:22px;font-weight:700}
+#upbody h3{margin:4px 0 0;font-size:16px}
 /* 準備運動 */
 #wu{flex:none;display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:8px 16px;background:#eef5ee;border-top:1px solid #c9dccb;border-bottom:1px solid #c9dccb}
 #wu[hidden]{display:none}
@@ -295,6 +317,7 @@ aside h2{margin:0;font-size:17px}
   <span id="midi"><i></i><span id="midit">MIDIを確認中</span></span>
   <button id="wub" hidden>準備運動</button>
   <button id="nextb" hidden>次の練習</button>
+  <button id="upb" hidden>テンポを上げる</button>
   <button id="go">● 練習開始</button>
   <button id="sumb">記録</button>
   <button id="setb">設定</button>
@@ -302,6 +325,7 @@ aside h2{margin:0;font-size:17px}
 <div class="status" id="status">準備しています…</div>
 <div id="wu" role="region" aria-label="準備運動" hidden></div>
 <div id="drill" role="region" aria-label="提案の練習" hidden></div>
+<div id="up" role="region" aria-label="テンポを上げる練習" hidden></div>
 <div class="main">
   <div id="score"></div>
   <aside id="fb">
@@ -374,6 +398,13 @@ aside h2{margin:0;font-size:17px}
     <h2>次の練習</h2>
     <div class="menu" id="nextbody" style="display:flex;flex-direction:column;gap:10px"></div>
     <button class="pri" id="nextclose">閉じる</button>
+  </div>
+</div>
+<div class="ov" id="upov" hidden>
+  <div class="sheet" role="dialog" aria-label="テンポを少しずつ上げる練習">
+    <h2>テンポを少しずつ上げる練習</h2>
+    <div id="upbody" style="display:flex;flex-direction:column;gap:10px"></div>
+    <div style="display:flex;gap:8px;position:sticky;bottom:-18px;margin:0 -20px -18px;padding:10px 20px 18px;background:var(--bg)"><button class="pri" id="upgo" style="flex:1">この区間で始める</button><button id="upclose">閉じる</button></div>
   </div>
 </div>
 <div class="ov" id="warmov" hidden>
@@ -497,7 +528,9 @@ if(!CFG.keyOff1){CFG.keyOps=false;CFG.keyOff1=true}
 let DR=null;
 /* WU=準備運動の間の状態（「準備運動」の節）。DR と同じく、その間だけ変えている設定は残さない */
 let WU=null;
-const saveCfg=()=>{try{localStorage.setItem("pp-cfg",JSON.stringify(DR||WU?{...CFG,...(DR&&DR.cfg),...(WU&&WU.cfg)}:CFG))}catch(e){}};
+/* UP=テンポを上げる練習の間の状態（「テンポを上げる練習」の節）。これも同じ */
+let UP=null;
+const saveCfg=()=>{try{localStorage.setItem("pp-cfg",JSON.stringify(DR||WU||UP?{...CFG,...(DR&&DR.cfg),...(UP&&UP.cfg),...(WU&&WU.cfg)}:CFG))}catch(e){}};
 
 /* ---------- 曲の保存（この端末の中だけ） ---------- */
 let db=null;
@@ -744,6 +777,7 @@ window.addEventListener("resize",()=>{sizeRows()});
 let tapState=0;
 $("score").addEventListener("click",e=>{if(fgTap(e)||hotTap(e))return;const m=+(e.target.closest("rect.m")||{dataset:{}}).dataset.m;if(!m||!S)return;
   if(DR){say("提案の練習中です。区間を選び直す時は「元の練習に戻る」を押してください。");return}
+  if(UP){say("テンポを上げる練習中です。区間を選び直す時は「終わる」を押してください。");return}
   if(practicing||demoOn)stopAll();
   if(tapState===0){setRange(m,m);tapState=1;say(`${m}小節から。終わりの小節をタップしてください。`)}else{setRange(from,m);tapState=0;say(`${from}〜${to}小節を選びました。`)}});
 function setRange(a,b){from=Math.min(a,b);to=Math.max(a,b);$("from").value=from;$("to").value=to;
@@ -1114,6 +1148,7 @@ function mergeLog(A,B){const o=JSON.parse(JSON.stringify(A||{}));o.p=o.p||{};o.f
     P.ed=P.ed||{};for(const [d,e] of Object.entries(q.ed||{})){const x=P.ed[d]=P.ed[d]||{};for(const [m,k] of Object.entries(e))x[m]=Math.max(x[m]||0,k)}
     const ks=Object.keys(P.ed).sort();while(ks.length>7)delete P.ed[ks.shift()];
     if(q.ms){P.ms=P.ms||{};for(const [k,e] of Object.entries(q.ms)){const x=P.ms[k];if(!x||e[1]>x[1]||(e[1]===x[1]&&e[2]>x[2]))P.ms[k]=e.slice()}}
+    if(q.sp){P.sp=P.sp||{};for(const [k,e] of Object.entries(q.sp)){const x=P.sp[k];if(!x||e[1]>x[1])P.sp[k]=e.slice()}}
     if(q.wf){P.wf=P.wf||{};for(const [d,e] of Object.entries(q.wf)){const x=P.wf[d]=P.wf[d]||{};for(const [f,v] of Object.entries(e)){const y=x[f]||[0,0];x[f]=[Math.max(y[0],v[0]),Math.max(y[1],v[1])]}}
       const k3=Object.keys(P.wf).sort();while(k3.length>14)delete P.wf[k3.shift()]}
     if(q.is){P.is=P.is||{};for(const [d,e] of Object.entries(q.is)){const x=P.is[d]=P.is[d]||{};for(const [m,c] of Object.entries(e)){const y=x[m]=x[m]||{};for(const [k,v] of Object.entries(c))y[k]=Math.max(y[k]||0,v)}}
@@ -1234,7 +1269,7 @@ function logIss(m,k){const P=lp();if(!P)return;const d=today();P.is=P.is||{};con
   const ks=Object.keys(P.is).sort();while(ks.length>14)delete P.is[ks.shift()];if(SS)SS[k]=(SS[k]||0)+1;saveLog()}
 /* 練習の1回分（開始〜止めるまで）の記録。新しい SSMAX 回分 */
 let SS=null;
-const modeName=()=>testing?"テスト":DR?"提案の練習":WU?"準備運動":mode==="tempo"?"テンポで":CFG.judge==="loose"?"弾いた所で・ゆるめ":"弾いた所で・厳しめ";
+const modeName=()=>testing?"テスト":DR?"提案の練習":UP?"テンポを上げる":WU?"準備運動":mode==="tempo"?"テンポで":CFG.judge==="loose"?"弾いた所で・ゆるめ":"弾いた所で・厳しめ";
 function ssStart(){if(!S)return;SS={v:1,ts:Date.now(),d:today(),id:S.id,md:modeName(),h:CFG.hand,m0:from,m1:to,n:0,sec:0,e:0};LOG.ss=LOG.ss||[];LOG.ss.push(SS);while(LOG.ss.length>SSMAX)LOG.ss.shift();
   /* 小節ごとに、どちらの手の音があるか（1=右手 2=左手 3=両手 0=休み）。曲ごとの進み具合を、楽譜を開かずに出すため */
   if(!isBook(S.id))lp().hm=S.N.map(a=>(a.some(n=>!n[4]&&n[3]===0)?1:0)+(a.some(n=>!n[4]&&n[3]===1)?2:0)).join("")}
@@ -1282,6 +1317,8 @@ function addWrong(g,p,hand,ph){const m=g.m,k=rowOf[m],r=markG[k],geo=GEO[S.id],T
 function startPractice(){
   if(WU&&WU.done&&!DR){wuBack(true);return} /* 準備運動が終わったら、次の「練習開始」（左ペダルも）は曲の練習 */
   if(DR&&DR.done)drillEnd(); /* 提案の練習が終わったら、次の「練習開始」（左ペダルも）は元の練習 */
+  if(UP&&UP.done)upEnd(); /* テンポを上げる練習も同じ */
+  if(UP)clearTimeout(UP.tm); /* 通した直後に止めて始め直した時、前の回の待ちで途中からやり直しにならないように */
   if(!S){say("先に曲を読み込んでください。");return}
   if(!G.length){say("この区間には弾く音がありません。");return}
   freeEnd();stopDemo();build();clearMarks();practicing=true;pass=1;errStat={};rhStat={};stStat={};actT=now();act=0;ssStart();resetPass(0);
@@ -1297,6 +1334,7 @@ function resetPass(startIdx){
     say(`${CFG.rep?pass+"回目：":""}最初の音（${G[startIdx].m+1}小節）を弾くと、♩=${mtBpm()}${mtBase()||TOV?"":"（楽譜の速さ）"}で進み始めます。`)}
   else{setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m),G[gi].hx);say(`${CFG.rep?pass+"回目：":""}${G[gi].m+1}小節から弾いてください。弾いた所に合わせて進みます。`)}
   if(DR){drillWin();drillSay()}
+  if(UP&&!UP.v)say("まず、間違えずに弾けそうな速さで、区間の最後まで1回弾いてください。その速さから始めます。");
 }
 function nextMeasure(m){const i=seq.indexOf(m);return i>=0&&i+1<seq.length?seq[i+1]:-1}
 function stopPractice(msg){if(!practicing)return;logPass(false);actTick();actFlush();saveLog();SS=null;setTimeout(syncNow,500);
@@ -1523,6 +1561,7 @@ function emitHot(){const L=Object.values(errStat).filter(x=>x.n>=2).sort((a,b)=>
   c.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{if(!DR)drillStart(A[+b.dataset.a])});
   const cards=$("cards");cards.querySelectorAll(".card.new").forEach(x=>x.classList.remove("new"));cards.prepend(c);$("fbempty").hidden=true;$("fb").scrollTop=0;$("fb").scrollLeft=0}
 function finishPass(){if(DR){drillPass();return}
+  if(UP){upPass();return}
   emit(curPh);rhythmPass();stopPass();logPass(true);
   if(testing){testResult();stopPractice();return}
   if(mode==="follow"&&CFG.judge!=="loose"&&CFG.rep&&pass%3===0){emitHot();errStat={};rhStat={};stStat={}}
@@ -1607,6 +1646,90 @@ function drillEnd(){const d=DR;if(!d)return;stopPractice();stopDemo();if(MT.on&&
   DR=null;TOV=null;Object.assign(CFG,d.cfg);mode=d.mode;repUI();$("rep").disabled=false;pressSeg("hands","h",CFG.hand);pressSeg("mode","v",mode);
   $("score").classList.remove("drill");$("drill").hidden=true;$("go").textContent="● 練習開始";document.querySelectorAll(".dw").forEach(e=>e.remove());clearMarks();
   fgDraw();setRange(d.from,d.to);sizeRows();$("score").scrollTop=d.top;mtRetime(true);say("元の練習に戻りました。「練習開始」で始められます。")}
+
+/* ---------- テンポを上げる練習 ----------
+   選んだ区間を「テンポで」くり返し、UPN回続けて間違えずに弾けたら5%速く、UPN回続けて崩れたら5%遅くする。楽譜の速さで弾けたら終わり。
+   始めの速さは、区間のどの小節にも記録があればその中で一番遅い速さ。無ければ、先に「弾いた所で」1回弾いてもらい、その速さにする。
+   記録：P.sp["R12"]=[今弾ける速さ（楽譜の速さに対する割合）, 時刻]。手は R=右手 L=左手 B=両手、小節は0から数える。
+   小節ごとに、同じ速さでUPN回続けて間違えずに弾けたらその速さを残すので、区間の中で一番遅い（引っかかっている）小節が分かる。
+   UP：v=いまの速さ（区間の始めの♩＝、null は速さを測っている間）、ok・ng=続けて弾けた・崩れた回数、mk=小節ごとの同じ数、bad=前の回に崩れた小節 */
+const UPN=2,UPMIN=30;
+const upGoal=()=>Math.round(mtScore());
+const upFast=v=>Math.max(v+1,Math.round(v*1.05)),upSlow=v=>Math.max(UPMIN,Math.min(v-1,Math.round(v*.95)));
+const upSp=()=>{const P=S&&LOG.p[S.id];return (P&&P.sp)||{}};
+/* 区間の中で、選んだ手の音がある小節 */
+const upBars=(a,b)=>{const L=[],h=CFG.hand;for(let m=a-1;m<b;m++)if(S.N[m].some(n=>!n[4]&&(h==="B"||n[3]===(h==="L"?1:0))))L.push(m);return L};
+const upRec=m=>{const e=upSp()[CFG.hand+m];return e?e[0]:null};
+/* 小節mの楽譜の速さで見た ♩＝ */
+const upBpm=(m,x)=>{let b=S.tempo[0][1];for(const [i,v] of S.tempo)if(i<=m)b=v;return Math.round(b*x)};
+const upLabel=()=>`${from===to?from:`${from}〜${to}`}小節・${handN[CFG.hand]}`;
+/* 記録から決める始めの速さ。記録の無い小節があれば null */
+function upFrom(){const L=upBars(from,to).map(upRec);return L.length&&L.every(x=>x!=null)?Math.min(upGoal(),Math.max(UPMIN,Math.round(Math.min(...L)*mtScore()))):null}
+const upChip=(m,c)=>{const x=upRec(m);return `<span class="${x==null?"":x>=.995?"s3":x>=.75?"s2":"s1"} ${c||""}">${m+1}小節<b>${x==null?"－":upBpm(m,x)}</b></span>`};
+function drawUp(){const v=upFrom(),g=upGoal(),all=upBars(1,N);
+  $("upbody").innerHTML=`<p class="big">${upLabel()}</p>
+    <p>${v?`始めの速さ <b>♩=${v}</b>（区間の中で一番遅い小節の速さ）　→　楽譜の速さ <b>♩=${g}</b>`:`まだ速さの記録がない小節があるので、はじめに弾きやすい速さで1回弾いてください。その速さから始めて、楽譜の速さ <b>♩=${g}</b> を目指します。`}</p>
+    <p class="w">${UPN}回続けて間違えずに弾けたら5%速く、${UPN}回続けて崩れたら5%遅くします。</p>
+    <h3>小節ごとの、今弾ける速さ（${handN[CFG.hand]}・♩＝）</h3>
+    <div class="upm"><span class="s1">75%未満</span><span class="s2">75%以上</span><span class="s3">楽譜の速さ</span>　黒い枠は選んでいる区間、「－」はまだ記録がない小節です。</div>
+    <div class="upm">${all.map(m=>upChip(m,m+1>=from&&m+1<=to?"sel":"")).join("")}</div>`}
+$("upb").onclick=()=>{if(!S||isBook(S.id)){say("先に曲を選んでください。");return}stopAll();if(!G.length){say("この区間には弾く音がありません。");return}drawUp();$("upov").hidden=false};
+$("upclose").onclick=()=>{$("upov").hidden=true};
+$("upov").onclick=e=>{if(e.target===$("upov"))$("upov").hidden=true};
+$("upgo").onclick=()=>{$("upov").hidden=true;upStart()};
+function upStart(){stopAll();tapState=0;const v=upFrom();
+  try{openCtx();if(ctx.state!=="running")ctx.resume().catch(()=>{})}catch(e){} /* 音はボタンを押した時にしか用意できない。速さを測った後のメトロノームのため */
+  UP={v:null,v0:null,best:null,ok:0,ng:0,mk:{},bad:[],msg:"",done:false,mode,mt:MT.on,cfg:{judge:CFG.judge,rep:CFG.rep}};
+  CFG.rep=true;repUI();$("rep").disabled=true;
+  if(v)upSet(v);else{CFG.judge="strict";mode="follow";pressSeg("mode","v",mode);if(MT.on)mtStop()}
+  scrollToRow(rowOf[from-1],true);startPractice();upDraw()}
+/* 速さを決める。数え直しになる */
+function upSet(v){const u=UP;u.v=v;if(u.v0==null)u.v0=v;u.ok=u.ng=0;u.mk={};TOV=v*S.tempo[0][1]/mtScore();
+  if(mode!=="tempo"){mode="tempo";pressSeg("mode","v",mode)}
+  if(!MT.on)mtStart();else mtRetime(true);mtUI()}
+/* メトロノームの欄で速さを変えた時 */
+function upTempo(v){if(!UP.v){say("はじめの1回は、好きな速さで弾いてください。");return}if(UP.done)return;
+  upSet(v==null?upGoal():Math.max(UPMIN,Math.min(240,Math.round(v))));UP.msg="速さを変えました。";UP.bad=[];upDraw();
+  if(practicing){if(!waiting)logPass(false);build();clearMarks();resetPass(0)}}
+/* 1回通した時に崩れた小節：抜け・違う音があるか、リズムが2か所以上（または全体に）くずれた小節 */
+function upBad(){const bad=new Set(),r=rhythmScan(G),c={};
+  for(const g of G)if(g.bad||g.ornMiss||g.notes.some(n=>n.st!==1))bad.add(g.m);
+  for(const x of r.bad)if((c[x.g.m]=(c[x.g.m]||0)+1)>=2||r.all)bad.add(x.g.m);
+  return [...bad].sort((a,b)=>a-b)}
+function upPass(){const u=UP;emit(curPh);logPass(true);
+  if(!u.v){const k=paceNow(),v=Math.min(upGoal(),Math.max(UPMIN,Math.round(mtScore()/(k||1.6))));upSet(v);u.msg=`いま弾いた速さ（♩=${v}）から始めます。`}
+  else{const bad=u.bad=upBad(),x=TOV/S.tempo[0][1],P=lp(),sp=P.sp||(P.sp={}),t=Date.now();
+    for(const m of new Set(G.map(g=>g.m))){const c=u.mk[m]||(u.mk[m]=[0,0]),k=CFG.hand+m;
+      if(bad.includes(m)){c[0]=0;c[1]++}else{c[0]++;c[1]=0}
+      if(c[0]>=UPN&&!(sp[k]&&sp[k][0]>x))sp[k]=[+x.toFixed(3),t];
+      /* 前に弾けた速さでも続けて崩れたら、いまは弾けないと見て、次に試す速さまで下げる */
+      if(c[1]>=UPN&&sp[k]&&sp[k][0]>=x-.001)sp[k]=[+(x*upSlow(u.v)/u.v).toFixed(3),t]}
+    saveLog();
+    const bs=bad.length>3?`${bad.slice(0,3).map(m=>m+1).join("・")}小節など`:bad.map(m=>m+1).join("・")+"小節";
+    if(!bad.length){u.ok++;u.ng=0;
+      if(u.ok<UPN)u.msg=u.v>=upGoal()?"弾けました。もう1回弾けたら、できあがりです。":`弾けました。もう1回弾けたら ♩=${Math.min(upGoal(),upFast(u.v))} に上げます。`;
+      else{u.best=Math.max(u.best||0,u.v);
+        if(u.v>=upGoal()){stopPractice();u.done=true;upDraw();$("go").textContent="● 元の練習へ";say("楽譜の速さで弾けました。「終わる」か左のペダルで、元の練習に戻れます。");return}
+        const v=Math.min(upGoal(),upFast(u.v));u.msg=`${UPN}回続けて弾けたので、♩=${u.v} から ♩=${v} に上げました。`;upSet(v)}}
+    else{u.ng++;u.ok=0;const lo=upSlow(u.v);
+      if(lo>=u.v)u.msg=`${bs}で崩れました。いちばん遅い速さなので、このまま続けます。`;
+      else if(u.ng<UPN)u.msg=`${bs}で崩れました。次も崩れたら ♩=${lo} に下げます。`;
+      else{u.msg=`${bs}で崩れたので、♩=${u.v} から ♩=${lo} に下げました。`;upSet(lo)}}}
+  upDraw();pass++;u.tm=setTimeout(()=>{if(practicing&&UP===u){build();clearMarks();resetPass(0)}},600)}
+function upDraw(){const u=UP,box=$("up"),g=upGoal(),L=upBars(from,to);box.hidden=false;
+  /* 小節が多い時は、崩れた小節と遅い小節だけを出す */
+  const few=L.length>12,S2=few?L.slice().sort((a,b)=>u.bad.includes(b)-u.bad.includes(a)||(upRec(a)??9)-(upRec(b)??9)).slice(0,10).sort((a,b)=>a-b):L;
+  box.innerHTML=(u.done?`<div class="t"><b>楽譜の速さ（♩=${g}）で弾けました</b><span>${upLabel()}　${u.v0<g?`♩=${u.v0} から始めて、♩=${g} まで上がりました。`:""}</span></div>`:
+    `<div class="v">${u.v?`♩=${u.v}`:"♩=？"}<small>${u.v?`楽譜 ♩=${g} の ${Math.round(100*u.v/g)}%`:`楽譜 ♩=${g}`}</small></div>
+    <div class="t"><b>${u.v?"テンポを少しずつ上げる練習":"はじめに、弾きやすい速さで1回"}</b><span>${upLabel()}　${u.v?u.msg||`${UPN}回続けて弾けたら ♩=${Math.min(g,upFast(u.v))} に上げます。`:"その速さから始めます。"}</span></div>
+    ${u.v?`<div class="d" role="img" aria-label="続けて${UPN}回のうち${u.ok}回弾けました">${Array.from({length:UPN},(_,i)=>`<i class="${i<u.ok?"ok":""}"></i>`).join("")}</div>`:""}`)+
+    `<button id="upend" class="${u.done?"pri":""}">終わる</button>
+    <div class="upm">${few?"崩れた・遅い小節":"今弾ける速さ"}${S2.map(m=>upChip(m,!u.done&&u.bad.includes(m)?"bad":"")).join("")}</div>`;
+  $("upend").onclick=()=>stopAll();sizeRows()}
+function upEnd(){const u=UP;if(!u)return;stopPractice();stopDemo();if(MT.on&&!u.mt)mtStop();
+  UP=null;TOV=null;Object.assign(CFG,u.cfg);mode=u.mode;repUI();$("rep").disabled=false;pressSeg("mode","v",mode);
+  $("up").hidden=true;$("go").textContent="● 練習開始";clearMarks();build();showIdle();sizeRows();if(!MT.on&&u.mt)mtStart();else mtRetime(true);
+  say(u.best?`♩=${u.best} まで弾けました（${upLabel()}）。元の練習に戻りました。`:"元の練習に戻りました。「練習開始」で始められます。")}
 
 /* 曲のテンポで進むモード */
 const win=()=>Math.max(.12,Math.min(.3,spbAt(seq[0])*.4));
@@ -1802,7 +1925,7 @@ function doAct(a){
   if(a==="demo"){demoOn?stopDemo():startDemo();return}
   if(!practicing){if(a==="restart")startPractice();return}
   if(a==="restart"){logMeas();resetPass(0);say("区間の頭に戻りました。");return}
-  if(DR){say("提案の練習中は、段の移動はできません。");return}
+  if(DR||UP){say((DR?"提案の練習":"テンポを上げる練習")+"中は、段の移動はできません。");return}
   const k=rowOf[G[Math.min(gi,G.length-1)].m];const target=a==="prev"?k-1:k+1;
   const idx=G.findIndex(g=>rowOf[g.m]===target);if(idx<0){say(a==="prev"?"これより前の段は区間に入っていません。":"これより後の段は区間に入っていません。");return}
   emit(curPh);logMeas();resetPass(idx)}
@@ -1893,7 +2016,7 @@ function stopDemo(){if(!demoOn)return;demoOn=demoB=false;clearInterval(dtimer);c
   const t=ctx.currentTime;for(const v of live){try{v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,.05);v.s.stop(t+.3)}catch(e){}}showIdle()}
 $("demo").onclick=()=>demoOn?stopDemo():startDemo();
 function halt(){if(!practicing)freeEnd();stopPractice();stopDemo()}
-function stopAll(){halt();drillEnd()}
+function stopAll(){halt();drillEnd();upEnd()}
 
 /* ---------- メトロノーム ---------- */
 /* 速さは「曲の最初のテンポが♩＝いくつか」で曲ごとに覚える（CFG.mt[id].b）。途中でテンポが変わる曲は同じ割合で変わり、画面には選んだ区間の始めの速さを出す。
@@ -1969,6 +2092,7 @@ const mtVol=()=>{const v=CFG.mtVol??70;return v/100*(v/100)*1.6};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)mtStop()});
 /* 速さを変える。「テンポで」の練習中は、楽譜の進み方も変わるので区間の頭からやり直す */
 function mtTempo(v){if(!S)return;if(testing){say("テスト中は速さを変えられません。");return}
+  if(UP){upTempo(v);return}
   const s=mtScore(),b=S.tempo[0][1],nb=v==null?null:Math.max(30,Math.min(240,Math.round(v)))*b/s;if(DR&&TOV)DR.bpm=TOV=nb||b;else mtSet({b:nb});mtRetime();mtUI();
   if(mode==="tempo"&&practicing){clearTimeout(MT.deb);if(waiting){const i=gi;build();resetPass(i)}
     else MT.deb=setTimeout(()=>{if(!practicing||mode!=="tempo"||testing)return;if(!waiting)logPass(false);build();clearMarks();resetPass(0);say(`速さを ♩=${mtBpm()} に変えました。区間の頭の音を弾くと始まります。`)},500)}}
@@ -1998,13 +2122,13 @@ $("mtvol").oninput=()=>{CFG.mtVol=+$("mtvol").value;saveCfg();if(MT.g)MT.g.gain.
 function seg(id,key,val,fn){const bs=[...$(id).querySelectorAll("button")];const set=v=>bs.forEach(b=>b.setAttribute("aria-pressed",b.dataset[key]===v));set(val);
   bs.forEach(b=>b.onclick=()=>{const v=b.dataset[key];set(v);fn(v);set(v)})} /* 提案の練習を終える時に元の選択へ戻るので、そのあとでもう一度付ける */
 seg("mode","v",CFG.mode,v=>{stopAll();mode=CFG.mode=v;saveCfg();say(v==="follow"?"弾いた所に合わせて進むモードです。":"決めた速さ（「メトロノーム」の横の「♩=」）で進むモードです。最初の音を弾くと動き始めます。")});
-seg("judge","j",CFG.judge,v=>{if(DR)stopAll();CFG.judge=v;saveCfg();say(v==="strict"?"厳しめ：今の場所の音を全部弾くまで進みません。":"ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます。")});
+seg("judge","j",CFG.judge,v=>{if(DR||UP)stopAll();CFG.judge=v;saveCfg();say(v==="strict"?"厳しめ：今の場所の音を全部弾くまで進みません。":"ゆるめ：和音の音が少し抜けても、次の音を弾けば進みます。")});
 seg("hands","h",CFG.hand,v=>{const d=demoOn;stopAll();CFG.hand=v;saveCfg();build();showIdle();if(d)startDemo()});
 const repUI=()=>{$("rep").setAttribute("aria-pressed",CFG.rep);$("rep").textContent=CFG.rep?"反復 ON":"反復 OFF"};repUI();
 $("rep").onclick=()=>{if(WU){say("準備運動の間は、くり返しのままです。");return}CFG.rep=!CFG.rep;saveCfg();repUI()};
 
 /* ---------- 曲と教本の切り替え ---------- */
-function libUI(){$("tbm").hidden=$("testb").hidden=CFG.lib!=="book";$("add").hidden=CFG.lib==="book";$("nextb").hidden=$("wub").hidden=CFG.lib==="book"||!!WU}
+function libUI(){$("tbm").hidden=$("testb").hidden=CFG.lib!=="book";$("add").hidden=CFG.lib==="book";$("nextb").hidden=$("upb").hidden=$("wub").hidden=CFG.lib==="book"||!!WU}
 seg("lib","l",CFG.lib,async v=>{stopAll();CFG.lib=v;saveCfg();libUI();await refreshList();
   const want=v==="book"?CFG.lastBook:CFG.lastSong;const id=want&&LIST.find(s=>s.id===baseOf(want))?want:LIST[0]&&LIST[0].id;
   if(id)choose(id).catch(e=>report("楽譜の表示 "+(e&&(e.name+" "+e.message))));else if(v==="book"){showWelcome();say("教本を使うには、合言葉を入れて曲データを読み込んでください。")}});
@@ -2427,7 +2551,7 @@ $("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=
 $("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
 window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 setTimeout(()=>{try{initMIDI()}catch(e){}},300);
-window.PP={wu:()=>WU,wuPlan:k=>wuPlan(k),hot:x=>{if(x){HOT[S.id]=x;fgKeep(drawHot)}return HOT[S.id]},drill:()=>DR,plan:x=>drillPlan(x),flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,st:()=>stStat,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,geo:()=>GEO[S.id],S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,fg:()=>FG,fga:()=>FGA,dq:()=>dq};
+window.PP={up:()=>UP,wu:()=>WU,wuPlan:k=>wuPlan(k),hot:x=>{if(x){HOT[S.id]=x;fgKeep(drawHot)}return HOT[S.id]},drill:()=>DR,plan:x=>drillPlan(x),flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,st:()=>stStat,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,geo:()=>GEO[S.id],S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,fg:()=>FG,fga:()=>FGA,dq:()=>dq};
 
 /* 起動 */
 (async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();if(PASS)await Promise.race([syncRun(syncPull),new Promise(r=>setTimeout(r,4000))]);await refreshList();
