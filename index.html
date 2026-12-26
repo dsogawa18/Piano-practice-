@@ -71,6 +71,22 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 #midimon{font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin-top:4px}
 #logtxt{width:100%;height:180px;font-size:12px;margin-top:6px}
 .mk text{font:700 24px "Zen Kaku Gothic New",sans-serif;fill:var(--red);paint-order:stroke;stroke:#fff;stroke-width:6px}
+/* 指番号：おすすめは青い数字、自分で登録した番号は紫の丸に白い数字。gap は、数字の分だけ段の上下に足した白い余白 */
+.fg{pointer-events:none}
+.fg text{font-family:"Zen Kaku Gothic New",system-ui,sans-serif;font-weight:700;text-anchor:middle;fill:#1f5fc4;paint-order:stroke;stroke:#fff;stroke-width:5px}
+.fg text.own{fill:#fff;stroke:none}
+.fg circle{fill:#7a35b8}
+.fg circle.pick{fill:none;stroke:#1d1d1f;stroke-width:3px}
+.gap{fill:#fff}
+#fgb[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+#fgp{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);width:min(620px,calc(100vw - 28px));background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.22);padding:12px 14px;display:flex;flex-direction:column;gap:8px;z-index:9}
+#fgp[hidden]{display:none}
+#fgp.up{bottom:auto;top:120px}
+#fgp .l{display:flex;gap:8px;align-items:center}
+#fgp .l b{flex:1}
+#fgp .n button{flex:1;font-size:20px;font-weight:700;padding:0}
+#fgp .n button.rec{border:2px solid #1f5fc4;color:#1f5fc4}
+#fgp .n button.own{background:#7a35b8;border-color:#7a35b8;color:#fff}
 .tag{font:700 26px "Zen Kaku Gothic New",sans-serif;pointer-events:none}
 aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;padding:12px;overflow-y:auto}
 aside h2{margin:0;font-size:17px}
@@ -178,6 +194,7 @@ aside h2{margin:0;font-size:17px}
   .top{gap:8px}.top button{padding:0 11px}#go{min-width:0}
   #midit{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
+@media (min-width:901px) and (max-width:1250px){.bottom{gap:8px}.bottom #sect{max-width:150px}.bottom button{padding:0 11px}}
 @media (max-width:600px){.lab{display:none}.bar{padding:6px 10px;gap:6px}#song,#songb{max-width:40vw}}
 @media (max-height:520px) and (orientation:landscape){
   .bar{flex-wrap:nowrap;overflow-x:auto;padding:4px 10px;gap:6px}
@@ -255,6 +272,7 @@ aside h2{margin:0;font-size:17px}
   <select id="from" aria-label="区間の始め"></select><span class="lab">〜</span><select id="to" aria-label="区間の終わり"></select>
   <button id="rep" aria-pressed="true">反復 ON</button>
   <button id="whole">全体</button>
+  <button id="fgb" aria-pressed="true">指番号</button>
   <button id="tbm" hidden style="margin-left:auto">教本メニュー</button>
   <button id="testb" hidden>テスト</button>
   <button id="kbb" aria-pressed="false" style="margin-left:auto">画面の鍵盤</button>
@@ -269,6 +287,11 @@ aside h2{margin:0;font-size:17px}
   <button id="mtclose">閉じる</button>
 </div>
 
+<div id="fgp" role="dialog" aria-label="指番号の登録" hidden>
+  <div class="l"><b id="fgt" aria-live="polite"></b><button id="fgx">閉じる</button></div>
+  <div class="l n" id="fgn"></div>
+  <div class="l"><button id="fgl">◀ 前の音</button><button id="fgr">次の音 ▶</button><button id="fgd" style="margin-left:auto">おすすめに戻す</button></div>
+</div>
 <div class="ov" id="addov" hidden>
   <div class="sheet" role="dialog" aria-label="曲を追加">
     <h2>曲を追加</h2>
@@ -511,11 +534,13 @@ function handX(m,beat,h){const hs=S.M[m][6];if(hs)for(const e of hs)if(Math.abs(
 function dataURLtoURL(u){try{const [h,b]=u.split(",");const mime=h.slice(5).split(";")[0];const bin=atob(b);const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([a],{type:mime}))}catch(e){return u}}
 /* 楽譜画像の行ごとのインクの量（段の切り取り位置を、音符や記号にかからない所に決めるため） */
 const INK={};
-function inkOf(id,imgURL){if(INK[id])return INK[id];
+let INKB={id:null,P:[]}; /* いま開いている曲だけの、点ごとのインクの有無（指番号を音符や記号に重ねないため） */
+function inkOf(id,imgURL){if(INK[id]&&INKB.id===id)return INK[id];
   INK[id]=Promise.all(S.pages.map(([src,py,ph])=>new Promise(res=>{const u=imgURL[src];if(!u)return res(null);const im=new Image();
     im.onload=()=>{try{const w=Math.min(800,im.naturalWidth),h=Math.max(1,Math.round(im.naturalHeight*w/im.naturalWidth));const c=document.createElement("canvas");c.width=w;c.height=h;
-      const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,w,h);g.drawImage(im,0,0,w,h);const D=g.getImageData(0,0,w,h).data;const a=new Uint16Array(h);
-      for(let y=0;y<h;y++){let n=0;for(let x=0;x<w;x++){const i=(y*w+x)*4;if(D[i]+D[i+1]+D[i+2]<480)n++}a[y]=n}res({py,ph,h,a})}catch(e){res(null)}};
+      const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,w,h);g.drawImage(im,0,0,w,h);const D=g.getImageData(0,0,w,h).data;const a=new Uint16Array(h),b=new Uint8Array(w*h);
+      for(let y=0;y<h;y++){let n=0;for(let x=0;x<w;x++){const i=(y*w+x)*4;if(D[i]+D[i+1]+D[i+2]<480){n++;b[y*w+x]=1}}a[y]=n}
+      if(INKB.id!==id)INKB={id,P:[]};INKB.P.push({py,ph,w,h,b});res({py,ph,h,a})}catch(e){res(null)}};
     im.onerror=()=>res(null);im.src=u}))).then(P=>y=>{for(const p of P){if(p&&y>=p.py&&y<p.py+p.ph)return p.a[Math.min(p.h-1,Math.floor((y-p.py)*p.h/p.ph))]}return null});
   return INK[id]}
 async function choose(id){
@@ -567,7 +592,7 @@ async function choose(id){
     for(const m of r.ms){const M=S.M[m];const rc=svg("rect",{class:"m","data-m":m+1,x:M[0],y:M[2],width:M[1]-M[0],height:M[3]-M[2]},el);rects[m]=rc;
       svg("text",{x:M[0]+6,y:tagY(m),class:"tag",fill:"#8a8a8a"},el).textContent=m+1}
     el.dataset.h=h;el.setAttribute("width","100%");hotG[k]=svg("g",{class:"hot"},el);markG[k]=svg("g",{class:"mk"},el);rowEls.push(el)});
-  const sc=$("score");sc.textContent="";sc.appendChild(paper);sizeRows();
+  const sc=$("score");sc.textContent="";sc.appendChild(paper);fgOpen();sizeRows();
   for(const s of [$("from"),$("to")]){s.length=0;for(let i=1;i<=N;i++)s.add(new Option(i,i))}
   {const s=$("sect");s.length=0;s.add(new Option("パートを選ぶ",""));for(const [nm,a,b] of (S.sect||[]))s.add(new Option(`${nm}（${a}〜${b}）`,a+"-"+b));s.hidden=!(S.sect&&S.sect.length)}
   cursor=svg("rect",{class:"cur",x:0,y:0,width:28,height:0,rx:8,visibility:"hidden"});
@@ -583,7 +608,7 @@ function showWelcome(){S=null;N=0;const sc=$("score");sc.innerHTML=`<div class="
 function sizeRows(){if(!S)return;const w=(rowEls[0]&&rowEls[0].parentNode.clientWidth)||0;if(!w)return;for(const el of rowEls)el.style.height=(w*(+el.dataset.h)/S.W)+"px"}
 window.addEventListener("resize",()=>{sizeRows()});
 let tapState=0;
-$("score").addEventListener("click",e=>{const m=+(e.target.dataset&&e.target.dataset.m);if(!m||!S)return;
+$("score").addEventListener("click",e=>{if(fgTap(e))return;const m=+(e.target.dataset&&e.target.dataset.m);if(!m||!S)return;
   if(practicing||demoOn)stopAll();
   if(tapState===0){setRange(m,m);tapState=1;say(`${m}小節から。終わりの小節をタップしてください。`)}else{setRange(from,m);tapState=0;say(`${from}〜${to}小節を選びました。`)}});
 function setRange(a,b){from=Math.min(a,b);to=Math.max(a,b);$("from").value=from;$("to").value=to;
@@ -609,6 +634,125 @@ $("sort").querySelectorAll("button").forEach(b=>b.onclick=()=>{CFG.sort=b.datase
 $("listclose").onclick=()=>{$("listov").hidden=true};
 $("listov").onclick=e=>{if(e.target===$("listov"))$("listov").hidden=true};
 
+/* ---------- 指番号 ----------
+   おすすめは、手ごとに曲の始めから終わりまでの「弾きにくさ」の合計が一番小さくなる指の並びを計算で選ぶ（動的計画法）。
+   弾きにくさ＝指と指の間の開き、親指のくぐり、黒鍵の親指、同じ指での移動、手の位置の移動。
+   オクターブは1と5で届く前提。4・5の指も鍛えるために使うので、弱い指を避ける点数は付けない。
+   自分で登録した番号は動かさず、その前後のおすすめをそれに合わせて選び直す。 */
+/* 指の組ごとの開き（半音）：[これ以上は無理, きつい, 楽, 楽, きつい, これ以上は無理]。負は指くぐり */
+const SPAN={12:[-5,-3,1,5,8,10],13:[-4,-2,3,7,9,11],14:[-3,-1,5,9,10,12],15:[-1,1,5,12,13,15],23:[1,1,1,3,4,5],24:[1,1,3,4,5,7],25:[2,2,5,7,8,10],34:[1,1,1,2,3,4],35:[1,1,3,5,6,7],45:[1,1,1,3,4,5]};
+const spanCost=(a,b,d)=>{const T=SPAN[a*10+b];const ov=d<T[2]?T[2]-d:d>T[3]?d-T[3]:0;if(!ov)return 0;
+  const cf=d<T[1]?T[1]-d:d>T[4]?d-T[4]:0,pr=d<T[0]?T[0]-d:d>T[5]?d-T[5]:0;return ov*.6+cf*1.4+(pr?6+pr*2:0)};
+const FBLK=p=>BLK.has(((p%12)+12)%12);
+/* 続けて弾く2音は、手首を動かせるので、同時に押さえる時より開きの点数を軽くする */
+const reachCost=(a,b,d)=>{const T=SPAN[a*10+b],o=i=>i<3?Math.max(0,T[i]-d):Math.max(0,d-T[i]);return (o(2)+o(3))*.45+(o(1)+o(4))*.25+(o(0)+o(5))*.3};
+/* 1音から次の1音へ。d は小指側へ正（左手は向きを逆にして渡す） */
+function moveCost(a,b,p,q,d){
+  if(a===b)return d===0?0:Math.abs(d)<=2?(FBLK(p)&&!FBLK(q)&&d*(a===1?-1:1)>0?2.8:3.4):4;
+  if(d===0)return 2.6;
+  const lo=a<b?a:b,hi=a<b?b:a,e=a<b?d:-d;let c=e<0&&lo>1?spanCost(lo,hi,e):reachCost(lo,hi,e);
+  if(lo===1&&e<0){c=2.2+Math.max(0,-e-2)*.6+(hi===5?6:hi===2?.7:0);const pt=a===1?p:q,po=a===1?q:p;if(FBLK(pt))c+=FBLK(po)?1:3;else if(FBLK(po))c-=.3}
+  return Math.min(c,9)}
+const FCOMB=[[[]]];for(let n=1;n<=5;n++){const o=[];const go=(a,f)=>{if(a.length===n){o.push(a);return}for(let i=f;i<=5;i++)go([...a,i],i+1)};go([],1);FCOMB[n]=o}
+/* ev=[{t:秒, end:秒, n:[[高さ,固定の指 or 0],…]}]（弾く順）、left=左手。戻り値は ev と同じ並びの指（出せない所は null） */
+function fingerHand(ev,left){
+  const sg=left?-1:1,OFF=[0,0,2,4,5,7],out=ev.map(()=>null);let prev=null,from0=0;const tab=[];
+  const back=i=>{if(!prev)return;let k=0;prev.c.forEach((c,j)=>{if(c<prev.c[k])k=j});for(let x=i;x>=from0;x--){const T=tab[x];out[x]=T.u.map((q,j)=>q.nw?[q.p,T.st[k][j]]:null).filter(Boolean);k=T.bk[k]}prev=null};
+  ev.forEach((e,i)=>{
+    const nw=e.n.map(([p,f])=>({p,f,nw:true}));if(nw.length>5){back(i-1);from0=i+1;return}
+    /* まだ押さえている音は指を替えずに残す。届かない広さ（ペダルで伸ばす音）なら離したとみなす */
+    let u=nw;if(prev){const hd=prev.T.u.filter(q=>q.end>e.t+.03&&!nw.some(x=>x.p===q.p)).map(q=>({...q,nw:false,f:0}));
+      if(hd.length){const all=[...nw,...hd],ps=all.map(q=>q.p);if(all.length<=5&&Math.max(...ps)-Math.min(...ps)<=13)u=all}}
+    for(const q of nw)q.end=e.end[q.p]??e.t;
+    u=u.slice().sort((a,b)=>(a.p-b.p)*sg);const n=u.length;
+    let st=FCOMB[n].filter(s=>u.every((q,j)=>!q.f||q.f===s[j]));
+    if(!st.length){/* 登録した番号どうしが普通の並びにならない時は、登録を優先し、残りは空いている指で */
+      st=[u.map(q=>q.f)];u.forEach((q,j)=>{if(!q.f)st=st.flatMap(s=>[1,2,3,4,5].filter(f=>!s.includes(f)).map(f=>{const t=s.slice();t[j]=f;return t}))});if(!st.length)st=[u.map(q=>q.f||1)]}
+    const own=st.map(s=>{let c=0;for(let a=0;a<n;a++){const f=s[a];if(FBLK(u[a].p)&&u[a].nw)c+=f===1?(n>1?.4:1):f===5&&n===1?.3:0;
+      for(let b=a+1;b<n;b++){const d=(u[b].p-u[a].p)*sg;c+=s[a]<s[b]?spanCost(s[a],s[b],d)*1.2:20}}if(n>2&&s[n-1]===5)c-=.35;return c});
+    const pos=st.map(s=>{let t=0,k=0;s.forEach((f,j)=>{if(u[j].nw){t+=u[j].p*sg-OFF[f];k++}});return t/k});
+    const T={u,st,pos,bk:st.map(()=>0)};let c;
+    if(!prev){c=own.slice();from0=i;tab[i]=T}
+    else{const P=prev.T,gap=e.t-prev.t,rest=e.t-prev.off;const w=rest>.6?.12:rest>.25?.4:Math.max(.6,Math.min(1,.45/Math.max(gap,.05)));
+      const pi=[...P.u.keys()].filter(j=>P.u[j].nw),ci=[...u.keys()].filter(j=>u[j].nw);
+      /* 和音どうしは、いちばん外側の音どうしのつながりで見る */
+      const prs=pi.length===1&&ci.length===1?[[pi[0],ci[0],1]]:[[pi[0],ci[0],.45],[pi[pi.length-1],ci[ci.length-1],.45]];
+      const same=P.u.map((q,j)=>[j,u.findIndex(x=>x.p===q.p)]).filter(x=>x[1]>=0);
+      c=st.map((s,k)=>{let best=1e9,bj=0;P.st.forEach((r,j)=>{let v=prev.c[j];if(v>=best)return;
+          for(const [a,b,z] of prs)v+=w*z*moveCost(r[a],s[b],P.u[a].p,u[b].p,(u[b].p-P.u[a].p)*sg);
+          v+=w*.14*Math.min(14,Math.abs(pos[k]-P.pos[j]));
+          for(const [a,b] of same)if(r[a]!==s[b])v+=u[b].nw?.3*w:8;
+          if(v<best){best=v;bj=j}});T.bk[k]=bj;return best+own[k]});tab[i]=T}
+    prev={T,c,t:e.t,off:Math.max(...nw.map(q=>q.end))}});
+  back(ev.length-1);return out}
+
+const fgOn=()=>S&&isBook(S.id)?!!CFG.fgB:CFG.fg!==false; /* 教本は楽譜に指番号が印刷されているので、はじめはオフ */
+const fgKey=(m,b,h,p)=>`${m}:${Math.round(b*1000)}:${h}:${p}`;
+let FG=[],fgG=[],fgTop=[],fgSel=-1; /* FG=[{k,m,beat,h,p,f,own,x,y,el,ci}]（楽譜の順） */
+function fgCalc(){const mine=(LOG.fg||{})[S.id]||{},R=new Map();let t0=0;const T=S.N.map((_,m)=>{const t=t0,b=(S.tempo.filter(x=>x[0]<=m).pop()||S.tempo[0])[1];t0+=S.M[m][4]*60/b;return [t,60/b]});
+  for(const h of [0,1]){const by=new Map();S.N.forEach((a,m)=>{for(const n of a){if(n[4]||n[3]!==h)continue;const g=m*1e6+Math.round(n[0]*1000);let e=by.get(g);if(!e)by.set(g,e={m,b:n[0],t:T[m][0]+n[0]*T[m][1],end:{},n:[]});
+      e.end[n[2]]=Math.max(e.end[n[2]]||0,e.t+n[1]*T[m][1]);if(!e.n.some(x=>x[0]===n[2])){const o=mine[fgKey(m,n[0],h,n[2])];e.n.push([n[2],o&&o[0]||0])}}});
+    const ev=[...by.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1]);const out=fingerHand(ev,h===1);
+    ev.forEach((e,i)=>{for(const [p,o] of e.n){const f=o||((out[i]||[]).find(x=>x[0]===p)||[])[1];if(f)R.set(fgKey(e.m,e.b,h,p),{k:fgKey(e.m,e.b,h,p),m:e.m,beat:e.b,h,p,f,own:!!o})}})}
+  return R}
+/* 小節の右上に出す「いまここ」「次」の高さ：指番号が出ている時は、その上に出す */
+const tagYR=m=>fgTop[m]??tagY(m);
+/* 曲を開いた時・表示を切り替えた時：段ごとに置き場所を決めて数字を描く */
+function fgOpen(){
+  fgClose();const on=fgOn();$("fgb").setAttribute("aria-pressed",on);
+  document.querySelectorAll(".row .gap,.row .fg").forEach(e=>e.remove());FG=[];fgG=[];fgTop=[];
+  const setBox=(k,top,h)=>{rowEls[k].setAttribute("viewBox",`0 ${top} ${S.W} ${h}`);rowEls[k].dataset.h=h};
+  if(!on){ROWS.forEach((r,k)=>setBox(k,r.top,r.bot-r.top));return}
+  const u=S.W/1240,fs=21*u,LH=19*u,hw=7*u,R=[...fgCalc().values()];const P=INKB.id===S.id?INKB.P:[];
+  ROWS.forEach((r,k)=>{const ms=new Set(r.ms),taken=r.ms.map(m=>[S.M[m][0]+4,S.M[m][0]+10+16*String(m+1).length,tagY(m)-22,tagY(m)+2]);
+    const pg=P.find(p=>r.y0>=p.py&&r.y0<p.py+p.ph);
+    /* 四角の中にインク（または先に置いた数字）があれば、それを避けるのに動かす先の y を返す */
+    const hit=(x0,x1,y0,y1,up)=>{for(const [a,b,c,d] of taken)if(x0<b&&x1>a&&y0<d&&y1>c)return up?c:d;
+      if(pg){const sx=pg.w/S.W,sy=pg.h/pg.ph,X0=Math.max(0,Math.floor(x0*sx)),X1=Math.min(pg.w-1,Math.ceil(x1*sx)),Y0=Math.floor((Math.max(y0,r.top)-pg.py)*sy),Y1=Math.ceil((Math.min(y1,r.bot)-pg.py)*sy)-1;
+        const row=y=>{for(let x=X0;x<=X1;x++)if(pg.b[y*pg.w+x])return true;return false};
+        if(up){for(let y=Math.max(0,Y0);y<=Y1&&y<pg.h;y++)if(row(y))return pg.py+y/sy}else for(let y=Math.min(pg.h-1,Y1);y>=Y0&&y>=0;y--)if(row(y))return pg.py+(y+1)/sy}
+      return null};
+    let top=r.top,bot=r.bot;const g=svg("g",{class:"fg"});fgG[k]=g;const cols=new Map();
+    for(const e of R)if(ms.has(e.m)){const q=e.m+":"+e.beat+":"+e.h;(cols.get(q)||cols.set(q,[]).get(q)).push(e)}
+    for(const L of [...cols.values()].sort((a,b)=>a[0].m-b[0].m||a[0].beat-b[0].beat)){L.sort((a,b)=>a.p-b.p);const {m,beat,h}=L[0],x=handX(m,beat,h),H=LH*L.length,up=h===0;
+      let y=up?S.M[m][2]-3*u:S.M[m][3]+3*u; /* 右手は五線の上（y=下端）、左手は五線の下（y=上端） */
+      for(let i=0;i<60;i++){const v=up?hit(x-hw,x+hw,y-H,y,true):hit(x-hw,x+hw,y,y+H,false);if(v==null)break;y=up?Math.min(y-1,v-1.5*u):Math.max(y+1,v+1.5*u)}
+      const y0=up?y-H:y;taken.push([x-hw,x+hw,y0,y0+H]);top=Math.min(top,y0-4*u);if(up&&x>S.M[m][1]-115&&y0<tagY(m)+4)fgTop[m]=Math.min(fgTop[m]??1e9,y0-4);bot=Math.max(bot,y0+H+4*u);
+      L.forEach((e,i)=>{e.x=x;e.row=k;e.y=y0+H-LH*(i+.5);FG.push(e)})}
+    for(const m of r.ms)if(fgTop[m]!=null)top=Math.min(top,fgTop[m]-26);
+    const el=rowEls[k],bf=el.querySelector("rect.m");
+    if(top<r.top)el.insertBefore(svg("rect",{class:"gap",x:0,y:top-1,width:S.W,height:r.top-top+1}),bf);
+    if(bot>r.bot)el.insertBefore(svg("rect",{class:"gap",x:0,y:r.bot,width:S.W,height:bot-r.bot+1}),bf);
+    el.appendChild(g);setBox(k,top,bot-top)});
+  for(const e of FG){e.ci=svg("circle",{cx:e.x,cy:e.y,r:9.5*u,visibility:"hidden"},fgG[e.row]);e.el=svg("text",{x:e.x,y:e.y+fs*.36,"font-size":fs},fgG[e.row])}
+  fgPaint()}
+function fgPaint(){for(const e of FG){e.el.textContent=e.f;e.el.classList.toggle("own",e.own);e.ci.setAttribute("visibility",e.own?"visible":"hidden")}}
+/* 登録や同期で番号が変わった時：置き場所はそのまま、数字だけ選び直す */
+function fgUpdate(){if(!FG.length)return;const R=fgCalc();for(const e of FG){const n=R.get(e.k);if(n){e.f=n.f;e.own=n.own}}fgPaint();if(fgSel>=0)fgShow(fgSel)}
+/* 数字（またはその近く）を押した時に登録の画面を出す。小節の中を押した時は、これまで通り区間を選ぶ */
+function fgTap(e){if(!FG.length||(e.target.dataset&&e.target.dataset.m))return false;const el=e.target.closest&&e.target.closest("svg.row");const k=rowEls.indexOf(el);if(k<0)return false;
+  const b=el.getBoundingClientRect(),z=S.W/b.width,vb=el.viewBox.baseVal,x=(e.clientX-b.left)*z,y=vb.y+(e.clientY-b.top)*z;let best=-1,bd=24*z;
+  FG.forEach((f,i)=>{if(f.row!==k)return;const d=Math.hypot(f.x-x,f.y-y);if(d<bd){bd=d;best=i}});
+  if(best<0)return false;if(practicing||demoOn)stopAll();fgShow(best);return true}
+let fgRing=null;
+function fgShow(i){fgSel=i;const e=FG[i],u=S.W/1240;if(fgRing)fgRing.remove();fgRing=svg("circle",{class:"pick",cx:e.x,cy:e.y,r:12.5*u},fgG[e.row]);
+  const g={m:e.m,beat:e.beat};$("fgt").textContent=`${where(g)}　${e.h?"左手":"右手"}の「${nm(e.p,e.m)}」　${e.own?"登録した番号":"おすすめ"}：${e.f}`;
+  const box=$("fgn");box.textContent="";for(let f=1;f<=5;f++){const b=document.createElement("button");b.textContent=f;if(f===e.f)b.className=e.own?"own":"rec";b.setAttribute("aria-pressed",f===e.f);b.onclick=()=>fgSet(f);box.appendChild(b)}
+  $("fgd").disabled=!e.own;$("fgp").hidden=false;
+  const r=rowEls[e.row].getBoundingClientRect(),sc=$("score").getBoundingClientRect();if(r.top<sc.top||r.bottom>sc.bottom)scrollToRow(e.row,true);
+  const z=r.width/S.W,y=rowEls[e.row].getBoundingClientRect().top+(e.y-rowEls[e.row].viewBox.baseVal.y)*z;$("fgp").classList.toggle("up",y>window.innerHeight*.52)}
+function fgClose(){fgSel=-1;if(fgRing)fgRing.remove();fgRing=null;$("fgp").hidden=true}
+/* LOG.fg[曲][小節:拍×1000:手:高さ]=[指（0=登録を消した）, 決めた時刻]。端末どうしを合わせる時は新しい方を採る */
+function fgSet(f){const e=FG[fgSel];if(!e)return;const A=LOG.fg=LOG.fg||{};(A[S.id]=A[S.id]||{})[e.k]=[f,Date.now()];saveLog();fgUpdate()}
+/* 前後の音：同じ手の中で、楽譜の順に（和音は低い音から） */
+function fgStep(d){const h=FG[fgSel]&&FG[fgSel].h;for(let i=fgSel+d;i>=0&&i<FG.length;i+=d)if(FG[i].h===h){fgShow(i);return}}
+$("fgl").onclick=()=>fgStep(-1);$("fgr").onclick=()=>fgStep(1);$("fgd").onclick=()=>fgSet(0);$("fgx").onclick=fgClose;
+$("fgb").onclick=()=>{if(!S)return;const v=!fgOn();if(isBook(S.id))CFG.fgB=v;else CFG.fg=v;saveCfg();
+  /* 段の高さが変わっても、いま見ている段がずれないようにする */
+  const sc=$("score"),st=sc.getBoundingClientRect().top,el=rowEls.find(x=>x.getBoundingClientRect().bottom>st+20),y=el&&el.getBoundingClientRect().top;
+  fgOpen();sizeRows();if(el)sc.scrollTop+=el.getBoundingClientRect().top-y;
+  say(v?"指番号を出しました。青はおすすめ、紫の丸は自分で登録した番号です。数字を押すと変えられます。":"指番号を消しました。登録した番号は残っています。")};
+
 /* ---------- 位置の表示 ---------- */
 let cursor=null,cursor2=null,nextTag=null,nowTag=null,curRow=-1,nowM=-1,nextM=-1;
 /* 段kが見えるようにスクロール。SVGには offsetTop が無いので画面上の位置から計算する。
@@ -631,10 +775,10 @@ function setPos(m,x,next,hx){
     if(!hx){band(cursor,x,M[2]+4,M[3]-M[2]-8);cursor2.setAttribute("visibility","hidden")}
     else{if(hx.R!=null)band(cursor,hx.R,M[2]+4,mid-M[2]-6);else cursor.setAttribute("visibility","hidden");
       if(hx.L!=null)band(cursor2,hx.L,mid+2,M[3]-mid-6);else cursor2.setAttribute("visibility","hidden")}
-    nowTag.setAttribute("x",M[1]-6);nowTag.setAttribute("y",tagY(m));nowTag.setAttribute("text-anchor","end");nowTag.textContent="いまここ";
+    nowTag.setAttribute("x",M[1]-6);nowTag.setAttribute("y",tagYR(m));nowTag.setAttribute("text-anchor","end");nowTag.textContent="いまここ";
     if(k!==curRow){curRow=k;rowEls.forEach((el,i)=>el.classList.toggle("past",i<k));scrollToRow(k)}}
   if(next>=0&&next!==m){const k2=rowOf[next],M2=S.M[next];rects[next].classList.add("next");rowEls[k2].appendChild(nextTag);
-    nextTag.setAttribute("x",M2[1]-6);nextTag.setAttribute("y",tagY(next));nextTag.setAttribute("text-anchor","end");nextTag.textContent="次"}
+    nextTag.setAttribute("x",M2[1]-6);nextTag.setAttribute("y",tagYR(next));nextTag.setAttribute("text-anchor","end");nextTag.textContent="次"}
   else nextTag.textContent="";
   if(m<0&&next>=0){const k=rowOf[next];if(k!==curRow){curRow=k;rowEls.forEach((el,i)=>el.classList.toggle("past",i<k));scrollToRow(k,!practicing&&!demoOn)}}}
 function showIdle(){if(!S)return;curRow=-1;setPos(-1,0,seq[0]??from-1)}
@@ -751,6 +895,7 @@ function mergeLog(A,B){const o=JSON.parse(JSON.stringify(A||{}));o.p=o.p||{};o.f
     if(q.ms){P.ms=P.ms||{};for(const [k,e] of Object.entries(q.ms)){const x=P.ms[k];if(!x||e[1]>x[1]||(e[1]===x[1]&&e[2]>x[2]))P.ms[k]=e.slice()}}
     if(q.is){P.is=P.is||{};for(const [d,e] of Object.entries(q.is)){const x=P.is[d]=P.is[d]||{};for(const [m,c] of Object.entries(e)){const y=x[m]=x[m]||{};for(const [k,v] of Object.entries(c))y[k]=Math.max(y[k]||0,v)}}
       const k2=Object.keys(P.is).sort();while(k2.length>14)delete P.is[k2.shift()]}}
+  if(B.fg){o.fg=o.fg||{};for(const [id,q] of Object.entries(B.fg)){const x=o.fg[id]=o.fg[id]||{};for(const [k,v] of Object.entries(q))if(!x[k]||v[1]>x[k][1])x[k]=v.slice()}}
   for(const [d,b] of Object.entries(B.f||{})){const x=o.f[d]=o.f[d]||{};for(const [f,v] of Object.entries(b)){const y=x[f]||[0,0];x[f]=[Math.max(y[0],v[0]),Math.max(y[1],v[1])]}}
   {const ks=Object.keys(o.f).sort();while(ks.length>30)delete o.f[ks.shift()]}
   if(B.ss){const by={};for(const x of (o.ss||[]).concat(B.ss)){const y=by[x.ts];by[x.ts]=!y||((x.sec||0)>=(y.sec||0)&&(x.n||0)>=(y.n||0))?x:y}
@@ -823,7 +968,7 @@ const ghUI=()=>{$("ghst").textContent=GHT?"（この端末は設定済み）":"�
 $("ghsave").onclick=()=>{const v=$("ghtok").value.trim();if(!v){syncSay("合鍵を貼ってから「保存」を押してください。");return}
   GHT=v;try{localStorage.setItem("pp-gh",v)}catch(e){}$("ghtok").value="";ghUI();syncSay("同期しています…");syncRun(async()=>{SY.lastHash="";const ch=await syncPull();if(ch)afterSync();return ch})};
 $("ghdel").onclick=()=>{GHT="";try{localStorage.removeItem("pp-gh")}catch(e){}ghUI();syncSay("この端末の合鍵を消しました。記録は見るだけになります。")};
-function afterSync(){try{if(!$("bookov").hidden)drawBook();if(!$("sumov").hidden)drawSum();if(CFG.lib==="book")refreshList().then(()=>{if(S)$("song").value=S.id})}catch(e){}}
+function afterSync(){try{if(S)fgUpdate();if(!$("bookov").hidden)drawBook();if(!$("sumov").hidden)drawSum();if(CFG.lib==="book")refreshList().then(()=>{if(S)$("song").value=S.id})}catch(e){}}
 const today=ts=>{const d=ts?new Date(ts):new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const md=d=>{const a=d.split("-");return (+a[1])+"/"+(+a[2])};
 function lp(){const id=S&&S.id;if(!id)return null;return LOG.p[id]||(LOG.p[id]={n:0,t:0,sec:0,cov:"",ed:{}})}
@@ -1790,7 +1935,7 @@ $("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=
 $("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
 window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 setTimeout(()=>{try{initMIDI()}catch(e){}},300);
-window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,st:()=>stStat,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,dq:()=>dq};
+window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,st:()=>stStat,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,fg:()=>FG,dq:()=>dq};
 
 /* 起動 */
 (async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();if(PASS)await Promise.race([syncRun(syncPull),new Promise(r=>setTimeout(r,4000))]);await refreshList();
