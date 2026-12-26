@@ -986,7 +986,7 @@ function startPractice(){
 }
 function resetPass(startIdx){
   clearTimeout(settle);settle=0;gi=startIdx;syncIdx=startIdx;recs={};lastDone=0;firstHit=null;
-  for(const g of G){g.first=null;g.done=null;g.logged=false;g.mlog=false;g.bad=false;g._k=null;g.ornMiss=false;g.last=null;for(const n of [...g.orn,...g.notes]){n.st=0;n.on=null;n.off=null}}
+  for(const g of G){g.first=null;g.done=null;g.logged=false;g.mlog=false;g.bad=false;g._k=null;g.ornMiss=false;g.last=null;g.badEnd=null;for(const n of [...g.orn,...g.notes]){n.st=0;n.on=null;n.off=null}}
   for(const k in downN)delete downN[k];
   for(let i=0;i<startIdx;i++)G[i].skip=true;for(let i=startIdx;i<G.length;i++)G[i].skip=false;
   curPh=phraseOf(G[startIdx].si);clearPh(curPh);
@@ -1007,11 +1007,18 @@ const R=ph=>recs[ph]||(recs[ph]=newRec());
    ゆるめ：今の和音を1音でも弾いていて、次の場所の音が来たら、残りは抜けとして次へ進む */
 function followNote(p,t){
   let g=G[gi];if(!g)return;
-  /* 厳しめ：和音がそろって確定を待っている間（0.06秒）に次の場所の音が来たら、余計な音ではなく次の音として受け取る */
-  if(settle&&g.notes.every(n=>n.st!==0)&&!g.tr.some(x=>x[0]===p||x[1]===p)){const nx=G[gi+1];
+  /* 厳しめ：和音がそろって確定を待っている間に次の場所の音が来たら、余計な音ではなく次の音として受け取る。
+     ただし、ほとんど同時なら、次の音ではなく余計な音 */
+  if(settle&&t-settleT>=tieGap(gi)&&g.notes.every(n=>n.st!==0)&&!g.tr.some(x=>x[0]===p||x[1]===p)){const nx=G[gi+1];
     if(nx&&findNote(nx,p)){clearTimeout(settle);settle=0;const i=gi;advance(i,settleT);if(!practicing||gi!==i+1||!G[gi])return;g=G[gi]}}
   const strict=CFG.judge!=="loose",trill=trillOn(p,t);
-  const pend=findNote(g,p);
+  const pend=findNote(g,p),own=[...g.orn,...g.notes].some(n=>n.p===p);
+  /* 厳しめ：間違えた音とほとんど同時に弾いた音は、その音が先でも後でも数えない（弾き直しの1音目にもしない） */
+  if(strict&&own&&!trill&&!g.gl&&g.badEnd!=null&&t<g.badEnd)return;
+  /* 厳しめ：ふつうの和音は、どの音から弾き直しても、最後の0.3秒に弾いた音だけでそろったかを見る */
+  if(strict&&own&&!trill&&!g.gl&&!g.orn.length&&!g.ar){
+    if(settle&&!pend)return; /* もうそろっている */
+    dropOld(g,p,t);hit(gi,g.notes.find(n=>n.p===p),t);return}
   if(pend){
     if(strict&&g.first!=null||strict&&g.last!=null){
       /* 厳しめ：和音は同時に。最初の音から0.3秒以上おくれて残りの音を弾いたら弾き直し。
@@ -1028,6 +1035,10 @@ function followNote(p,t){
     hit(gi,pend,t);return}
   /* 厳しめ：装飾音のある所で止まったあと、はじめから弾き直した時は数え直す */
   if(strict&&g.orn.length&&g.last!=null&&t-g.last>ORN_GAP&&[...g.orn,...g.notes].some(n=>n.p===p)){for(const n of [...g.orn,...g.notes])n.st=0;g.first=g.last=null;hit(gi,findNote(g,p),t);return}
+  /* 厳しめ：装飾音やアルペジオのある所を途中からはじめに戻って弾き直した時も、そこから数え直す */
+  if(strict&&own&&!trill&&!g.gl&&!settle&&(g.orn.length||g.ar)){const d=[...g.orn,...g.notes].find(n=>n.p===p);
+    if(g.ar&&!g.orn.length&&t-g.last<=ARP_GAP){d.on=g.last=t;return}
+    if(t-d.on>TIE){for(const n of [...g.orn,...g.notes])n.st=0;g.first=g.last=null;hit(gi,findNote(g,p),t);return}}
   /* トリルのくり返し・グリッサンドの途中の音は気にしない */
   if(trill||g.gl){const L=g.notes.filter(n=>n.st===1);if(L.length===1&&L[0].p===p&&!g.orn.length){L[0].on=t;g.first=g.last=t}return}
   if(g.orn.some(n=>n.p===p&&n.st===1))return;
@@ -1039,14 +1050,31 @@ function followNote(p,t){
   /* 厳しめ：本来の音だけ弾いて次へ行こうとした時は、装飾音が抜けていることを知らせて弾き直し */
   if(nh&&g.orn.length)ornSame(g);
   if(CFG.judge!=="loose"&&nh&&ornLeft(g)&&g.notes.every(n=>n.st!==0)){countErr(g,g.orn[0].hand);missOrn(g,true);redo(g,`装飾音（${ornNames(g)}）が抜けています。${where(g)}をもう一度弾いてください。`);return}
-  if(CFG.judge!=="loose"){wrongNote(g,p);redo(g);return}
+  if(CFG.judge!=="loose"){wrongNote(g,p);redo(g);
+    /* 少し前から弾き直して今の場所に来る時は、1つ前の音のすぐ後に正しい音が来るので、短めに見る */
+    const pv=G[gi-1],back=pv&&[...pv.notes,...pv.orn].some(n=>n.p===p);g.badEnd=Math.max(g.badEnd||0,t+(back?TIE/2:TIE));return}
   if(CFG.judge==="loose"&&nh&&g.notes.some(n=>n.st===1)){
     for(const n of g.notes)if(n.st===0){n.st=2;R(phraseOf(g.si)).miss.push({g,n});logErr(g,n.hand);addMark(g.m,g.x,"miss",nm(n.p,g.m)+" 抜け",phraseOf(g.si))}
     missOrn(g);gi++;checkPhrase();hit(gi,nh,t);return}
   wrongNote(g,p);
 }
-/* 厳しめ：余計な音が混ざったら、その和音は弾き直し。和音がそろってから少し（0.06秒）待ち、その間に余計な音が来ても弾き直し */
+/* 厳しめ：余計な音が混ざったら、その和音は弾き直し。和音がそろってから少し待ち、その間に余計な音が来ても弾き直し */
 let settle=0,settleT=0;
+/* 間違えた音と「同時に弾いた」と見る時間（秒） */
+const TIE=.12;
+/* 確定を待つ時間（ミリ秒）：次の音までの間隔の半分。速い所で次の音の間違いを今の和音のものにしないように、0.06〜0.12秒。
+   楽譜の速さより遅く弾いている時は、その分のばす */
+function settleMs(i){const g=G[i],pv=G[i-1],nx=G[i+1];if(!nx)return TIE*1000;let e=nx.t-g.t;
+  if(pv&&!pv.skip&&pv.first!=null&&g.first!=null&&g.t>pv.t)e*=Math.max(1,Math.min(3,(g.first-pv.first)/(g.t-pv.t)));
+  return Math.max(60,Math.min(TIE*1000,e*500))}
+/* 今の音からこの秒数より早く来た次の場所の音は、続けて弾いたのではなく同時に押したと見る。速い所や装飾音・アルペジオの前では短く */
+function tieGap(i){const g=G[i],nx=G[i+1];return nx?Math.min(nx.orn.length||nx.ar?.02:.04,(nx.t-g.t)*.3):0}
+/* 0.3秒より前に弾いた音を、和音から外す。弾き直しの時の古い音や、間違えた和音の弾き残りなら、間違いには数えない */
+function dropOld(g,p,t){let bad=false;
+  for(const n of g.notes)if(n.st===1&&n.p!==p&&t-n.on>CHORD_GAP){n.st=0;if(!n.tail&&!trillOn(n.p,t))bad=true}
+  const L=g.notes.filter(n=>n.st===1&&n.p!==p);g.first=L.length?Math.min(...L.map(n=>n.on)):null;
+  const me=g.notes.find(n=>n.p===p);me.tail=g.badEnd!=null&&t<g.badEnd-TIE+CHORD_GAP;
+  if(bad){countErr(g);g.bad=true;say("和音の音がそろっていません。同時に弾き直してください。")}}
 const CHORD_GAP=.3,ORN_GAP=1,ARP_GAP=.6;
 /* 前打音1つの長さの目安（秒） */
 const ORN_STEP=.085;
@@ -1058,7 +1086,7 @@ function otherHand(g,p){if(CFG.hand==="B")return false;const h=CFG.hand==="L"?1:
 function redo(g,msg){clearTimeout(settle);settle=0;for(const n of [...g.orn,...g.notes])n.st=0;g.first=g.last=null;g.bad=true;say(msg||"余計な音が入りました。この和音をもう一度弾いてください。")}
 function hit(i,n,t){{const o=downN[n.p];if(o&&o!==n&&o.off==null&&t>=o.on)o.off=t}n.st=1;n.on=t;n.off=null;downN[n.p]=n;const g=G[i];g.last=t;if(g.first==null&&!n.k)g.first=t;
   if(g.notes.every(x=>x.st!==0)&&!ornLeft(g)){
-    if(CFG.judge!=="loose"){clearTimeout(settle);settleT=t;settle=setTimeout(()=>{settle=0;if(practicing&&gi===i&&g.notes.every(x=>x.st!==0)&&!ornLeft(g))advance(i,t)},60);return}
+    if(CFG.judge!=="loose"){clearTimeout(settle);settleT=t;settle=setTimeout(()=>{settle=0;if(practicing&&gi===i&&g.notes.every(x=>x.st!==0)&&!ornLeft(g))advance(i,t)},settleMs(i));return}
     advance(i,t)}}
 function advance(i,t){const g=G[i];{
     const prev=G[i-1];
