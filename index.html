@@ -71,6 +71,9 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 #midimon{font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin-top:4px}
 #logtxt{width:100%;height:180px;font-size:12px;margin-top:6px}
 .mk text{font:700 24px "Zen Kaku Gothic New",sans-serif;fill:var(--red);paint-order:stroke;stroke:#fff;stroke-width:6px}
+.mk .wr text{font-size:19px;stroke-width:4px}
+.mk .wr ellipse{fill:var(--red)}
+.mk .wr line{stroke:var(--red);stroke-width:1.6px}
 .tag{font:700 26px "Zen Kaku Gothic New",sans-serif;pointer-events:none}
 aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;padding:12px;overflow-y:auto}
 aside h2{margin:0;font-size:17px}
@@ -233,7 +236,7 @@ aside h2{margin:0;font-size:17px}
   <div id="score"></div>
   <aside id="fb">
     <h2>フレーズごとの指摘</h2>
-    <p class="empty" id="fbempty">練習を始めると、フレーズを弾き終えるたびにここに指摘が出ます。楽譜の上の赤い●は間違えて弾いた音、○は抜けた音です。</p>
+    <p class="empty" id="fbempty">練習を始めると、フレーズを弾き終えるたびにここに指摘が出ます。楽譜の赤い音符は間違えて弾いた音で、押した音の高さの位置に出ます。五線の上の○は抜けた音です。</p>
     <div id="cards" style="display:contents"></div>
   </aside>
 </div>
@@ -518,6 +521,55 @@ function inkOf(id,imgURL){if(INK[id])return INK[id];
       for(let y=0;y<h;y++){let n=0;for(let x=0;x<w;x++){const i=(y*w+x)*4;if(D[i]+D[i+1]+D[i+2]<480)n++}a[y]=n}res({py,ph,h,a})}catch(e){res(null)}};
     im.onerror=()=>res(null);im.src=u}))).then(P=>y=>{for(const p of P){if(p&&y>=p.py&&y<p.py+p.ph)return p.a[Math.min(p.h-1,Math.floor((y-p.py)*p.h/p.ph))]}return null});
   return INK[id]}
+/* ---------- 五線の位置と音部記号 ----------
+   間違えた音を、実際に押した音の高さの位置に出すため、楽譜の画像から読み取る（曲データには入っていない）。
+   GEO[曲id]={st:[段ごとの [上の段,下の段]={b:一番下の線のy, sp:線の間隔}], cl:[手ごとの [[小節,拍,一番下の線の音,合い具合,書かれている段],…]]}
+   音の高さは「ドを0とした幹音の番号」（C4=0、D4=1、… C5=7）で数える。8va の範囲は、書かれている位置に合わせる */
+const GEO={};
+/* 音の書かれ方 [もう一方の段に書かれているか, 一番下の線の音]。ト音記号=ミ(2)、ヘ音記号=ソ(-10)。±7 は 8va・8vb、+14 は 15ma */
+const CLEFS=[[0,2],[0,-10],[0,9],[0,-5],[0,-3],[0,-17],[0,16],[1,2],[1,-10]];
+const LET_S=[0,0,1,1,2,3,3,4,4,5,5,6],LET_F=[0,1,1,2,2,3,4,4,5,5,6,6];
+const isFlat=m=>!!((m!=null&&FLATM[m]!=null)?FLATM[m]:(S&&S.flats));
+const stepOf=(p,flat)=>7*(Math.floor(p/12)-5)+(flat?LET_F:LET_S)[p%12];
+async function readGeo(d,rows,imgURL){
+  const st=[],em=[[],[]]; /* em[手]=[小節,拍,[記号ごとの合い具合]] */
+  for(const [src,py,ph] of d.pages){const rs=rows.map((r,k)=>[r,k]).filter(([r])=>r.y0>=py&&r.y0<py+ph);if(!rs.length||!imgURL[src])continue;
+    const im=await new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=imgURL[src]});if(!im)continue;
+    for(const [r,k] of rs){
+      await new Promise(res=>setTimeout(res,0));if(S!==d)return null; /* 画面の動きを止めないよう、段ごとに区切る */
+      const top=Math.floor(Math.max(py,r.y0-110)),h=Math.ceil(Math.min(py+ph,r.y1+110))-top,w=d.W;
+      const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,w,h);
+      g.drawImage(im,0,py-top,w,ph);const D=g.getImageData(0,0,w,h).data;
+      const K=new Float32Array(w*h);for(let i=0;i<K.length;i++)K[i]=1-(D[i*4]+D[i*4+1]+D[i*4+2])/765;
+      const blank=x=>{for(let y=Math.max(0,Math.floor(r.y0-top));y<r.y1-top;y++)if(K[y*w+x]>.15)return false;return true};let x0=Math.round(Math.min(...r.ms.map(m=>d.M[m][0]))),x1=Math.min(w,Math.round(Math.max(...r.ms.map(m=>d.M[m][1]))));
+      while(x0<x1-200&&blank(x0))x0++;while(x1>x0+200&&blank(x1-1))x1--; /* 五線の無い端の余白は見ない */
+      /* 行ごとの濃さ：横に80に分けたうちの薄い方から3番目。五線は端から端まで続くので濃く、連桁などは途切れる所があるので薄くなる */
+      const L=new Float32Array(h),cw=(x1-x0)/80;for(let y=0;y<h;y++){const q=[];for(let j=0;j<80;j++){let n=0,c=0;for(let x=Math.round(x0+j*cw);x<x0+(j+1)*cw;x++){n+=K[y*w+x];c++}q.push(n/c)}L[y]=q.sort((a,b)=>a-b)[2]}
+      const at=y=>{const i=Math.floor(y),f=y-i;return i<0||i+1>=h?0:Math.max(L[i]*(1-f)+L[i+1]*f,.8*Math.max(L[i],L[i+1]))};
+      /* 5本の線：上半分と下半分から、同じ間隔で並ぶ5本が一番よく合う所をそれぞれ探す */
+      const T=st[k]=[null,null];{const y0=r.y0-top,y1=r.y1-top,mid=(y0+y1)/2;let bq=0;
+        for(let sp=5;sp<=Math.min(20,(y1-y0)/8);sp+=.1){const b=[0,0],by=[0,0];
+          for(const hd of [0,1])for(let y=hd?mid-sp*2:y0-10,e=(hd?y1+10:mid+sp*2)-4*sp;y<=e;y+=.5){let v=9,q=0;for(let i=0;i<5;i++){const a=at(y+i*sp);if(a<v)v=a;q+=a}
+            v+=q/5;if(v>b[hd]+1e-6){b[hd]=v;by[hd]=y}}
+          if(Math.min(b[0],b[1])>.2&&b[0]+b[1]>bq+1e-6&&by[1]-by[0]>4*sp){bq=b[0]+b[1];for(const hd of [0,1])T[hd]={b:top+by[hd]+4*sp,sp,q:b[hd]}}}}
+      /* (x,y) に符頭がある度合い：符頭の大きさの範囲の濃さ。左右の外側も同じように濃い時は連桁なので引く */
+      const mean=(x,y,a,b)=>{let n=0,q=0;for(let yy=Math.ceil(y-b);yy<=y+b;yy++)for(let xx=Math.ceil(x-a);xx<=x+a;xx++){n++;if(yy>=0&&yy<h&&xx>=0&&xx<w)q+=K[yy*w+xx]}return n?q/n:0};
+      const ink=(x,y,sp)=>{let v=0;y-=top;for(const dx of [-.3,0,.3])v=Math.max(v,mean(x+dx*sp,y,sp*.5,sp*.36));
+        return v-.8*Math.min(mean(x-sp*1.2,y,sp*.2,sp*.36),mean(x+sp*1.2,y,sp*.2,sp*.36))};
+      for(const m of r.ms)for(const hd of [0,1]){if(!T[0]||!T[1])continue;const by={};for(const n of d.N[m])if(!n[4]&&n[3]===hd)(by[n[0]]=by[n[0]]||[]).push(n[2]);
+        for(const bt of Object.keys(by).map(Number).sort((a,b)=>a-b)){const x=handX(m,bt,hd);
+          em[hd].push([m,bt,CLEFS.map(([o,cb])=>{const t=T[o?1-hd:hd];return by[bt].reduce((q,p)=>q+Math.max(...[...new Set([stepOf(p,false),stepOf(p,true)])].map(e=>ink(x,t.b-(e-cb)*t.sp/2,t.sp))),0)})])}}}}
+  /* 記号の切り替わりは少ないものとして、全体で一番よく合う並びを選ぶ */
+  const cl=em.map((E,hd)=>{E.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);if(!E.length)return [];const n=CLEFS.length;let v=CLEFS.map((c,i)=>i<2?0:-1);const bk=[];
+    for(const e of E){const hi=v.indexOf(Math.max(...v)),nv=[],bb=[];for(let i=0;i<n;i++){const sw=v[hi]-1.3;const stay=v[i]>=sw;nv.push((stay?v[i]:sw)+e[2][i]-(i<2?0:.05));bb.push(stay?i:hi)}v=nv;bk.push(bb)}
+    let i=v.indexOf(Math.max(...v));const out=[];for(let j=E.length-1;j>=0;j--){out.push([E[j][0],E[j][1],CLEFS[i][1],E[j][2][i],CLEFS[i][0]?1-hd:hd]);i=bk[j][i]}return out.reverse()});
+  return {st,cl}}
+/* 段 h（0=上 1=下）の、小節 m の拍 beat での一番下の線の音：その段に書かれた一番近い前の音から（無ければ一番近い後の音から） */
+function clefAt(geo,h,m,beat){let c=null;for(const L of geo.cl){let a=null;for(const e of L){if(e[4]!==h)continue;const af=e[0]>m||(e[0]===m&&e[1]>beat+1e-3);if(af&&a)break;a=[af?1:0,Math.abs(e[0]-m)*100+Math.abs(e[1]-beat),e[2]];if(af)break}
+    if(a&&(!c||a[0]<c[0]||(a[0]===c[0]&&a[1]<c[1])))c=a}
+  return c?c[2]:h?-10:2}
+/* 手 h の、小節 m の拍 beat の音が書かれている段 */
+const staffOf=(geo,h,m,beat)=>{const e=geo.cl[h].find(e=>e[0]===m&&Math.abs(e[1]-beat)<1e-3);return e?e[4]:h};
 async function choose(id){
   stopAll();
   const d=id&&await getSong(id);
@@ -574,6 +626,7 @@ async function choose(id){
   cursor2=svg("rect",{class:"cur",x:0,y:0,width:28,height:0,rx:8,visibility:"hidden"});
   nextTag=svg("text",{class:"tag",fill:"#1d1d1f"});nowTag=svg("text",{class:"tag",fill:"#e0362b"});
   $("cards").textContent="";$("fbempty").hidden=false;drawHot();
+  if(!GEO[id])readGeo(d,ROWS,imgURL).then(g=>{if(g)GEO[id]=g}).catch(()=>{});
   setRange(1,Math.min(N,4));
   say(`${S.title}：区間を選んで「練習開始」を押してください。楽譜の小節をタップすると区間を選べます（1回目で始め、2回目で終わり）。`);
 }
@@ -891,6 +944,23 @@ function addMark(m,x,kind,text,ph){const r=markG[rowOf[m]];if(!r)return;const k=
   if(kind==="wrong")svg("ellipse",{cx:x,cy:y,rx:11,ry:8,fill:"#e0362b",transform:`rotate(-20 ${x} ${y})`},g);
   else svg("circle",{cx:x,cy:y,r:10,fill:"none",stroke:"#e0362b","stroke-width":4},g);
   svg("text",{x:x+15,y:y+9},g).textContent=text}
+/* 間違えて弾いた音 p を、五線の上のその音の高さの位置に赤い符頭で出す。五線の位置が読み取れていない時は段の上に出す。
+   hand=近い音を弾くはずだった手。その段から大きく外れる音は、もう一方の段の方が近ければそちらに出す */
+function addWrong(g,p,hand,ph){const m=g.m,k=rowOf[m],r=markG[k],geo=GEO[S.id],T=geo&&geo.st[k],row=ROWS[k];
+  if(!r)return;if(!T||!T[0]||!T[1]){addMark(m,g.x,"wrong",nm(p,m),ph);return}
+  const e=stepOf(p,isFlat(m)),off=h=>{const q=e-clefAt(geo,h,m,g.beat);return q<0?-q:q>8?q-8:0};
+  const hd=hand==="L"?1:0;let h=staffOf(geo,hd,m,g.beat);if(CFG.hand==="B"&&off(h)>5&&off(1-h)<off(h))h=1-h;
+  const key=`${m}:${g.beat}:${h}:${p}`;if([...r.children].some(c=>c.dataset.w===key))return; /* 同じ所で同じ音をくり返し間違えても1つだけ */
+  const t=T[h],q=e-clefAt(geo,h,m,g.beat),sp=t.sp,y0=t.b-q*sp/2,y=Math.max(row.top+sp,Math.min(row.bot-sp,y0)),cut=Math.abs(y-y0)>1;
+  /* 元の音符と同じ横の位置に重ねる（元の音符は黒のまま残る） */
+  const x=handX(m,g.beat,hd);
+  const w=svg("g",{class:"ph"+ph+" wr"},r);w.dataset.w=key;
+  if(!cut){const led=v=>{const ly=t.b-v*sp/2;svg("line",{x1:x-sp*1.05,x2:x+sp*1.05,y1:ly,y2:ly},w)};for(let v=-2;v>=q;v-=2)led(v);for(let v=10;v<=q;v+=2)led(v)}
+  svg("ellipse",{cx:x,cy:y,rx:sp*.68,ry:sp*.5,transform:`rotate(-20 ${x} ${y})`},w);
+  /* 音名は書かない。高さの位置だけでは分からない時だけ、左に臨時記号（黒鍵は♯♭、同じ高さの音が♯♭の時の白鍵は♮）を付ける */
+  const blk=BLK.has(p%12),nat=!blk&&S.N[m].some(n=>BLK.has(n[2]%12)&&(stepOf(n[2],isFlat(m))===e||(Math.abs(n[0]-g.beat)<1e-3&&stepOf(n[2],!isFlat(m))===e))),acc=blk?(isFlat(m)?"♭":"♯"):nat?"♮":"";
+  if(acc)svg("text",{x:x-sp*.85,y:y+sp*.55,"text-anchor":"end"},w).textContent=acc;
+  if(cut)svg("text",{x:x+sp*.95,y:y+6},w).textContent=y0<y?"↑":"↓"}
 function startPractice(){
   if(!S){say("先に曲を読み込んでください。");return}
   if(!G.length){say("この区間には弾く音がありません。");return}
@@ -982,7 +1052,7 @@ function advance(i,t){const g=G[i];{
     checkPhrase();setPos(G[gi].m,G[gi].x,nextMeasure(G[gi].m),G[gi].hx)}}
 function checkPhrase(){const ph=phraseOf(G[Math.min(gi,G.length-1)].si);if(ph!==curPh){emit(curPh);curPh=ph;clearPh(ph)}}
 function wrongNote(g,p){g.bad=true;let best=g.notes[0];for(const n of g.notes)if(Math.abs(n.p-p)<Math.abs(best.p-p))best=n;countErr(g,best.hand);
-  R(phraseOf(g.si)).wrong.push({g,p,exp:best});logErr(g,best.hand);addMark(g.m,g.x,"wrong",nm(p,g.m),phraseOf(g.si))}
+  R(phraseOf(g.si)).wrong.push({g,p,exp:best});logErr(g,best.hand);addWrong(g,p,best.hand,phraseOf(g.si))}
 /* 厳しめ：3回弾くごとに、押し間違いが多かった所を出す */
 let errStat={};
 const NUMS="①②③";
@@ -1790,7 +1860,7 @@ $("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=
 $("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
 window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 setTimeout(()=>{try{initMIDI()}catch(e){}},300);
-window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,st:()=>stStat,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,dq:()=>dq};
+window.PP={flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,st:()=>stStat,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,geo:()=>GEO[S.id],S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,dq:()=>dq};
 
 /* 起動 */
 (async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();if(PASS)await Promise.race([syncRun(syncPull),new Promise(r=>setTimeout(r,4000))]);await refreshList();
