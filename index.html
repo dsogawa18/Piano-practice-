@@ -38,7 +38,7 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 #listbody h3{margin:12px 2px 6px;font-size:14px;color:var(--sub)}#listbody h3:first-child{margin-top:0}
 #listbody p{margin:0 2px 10px;font-size:13px;color:var(--sub)}
 #listbody button{display:flex;width:100%;align-items:center;gap:12px;text-align:left;margin-bottom:6px;padding:8px 14px}
-#listbody button b{flex:1;font-weight:500}#listbody button small{display:block;margin-top:2px;font-weight:400;font-size:12px;color:var(--sub)}#listbody button i{flex:none;font-style:normal;font-size:13px;color:var(--sub)}
+#listbody button b{flex:1;font-weight:500}#listbody button small{display:block;margin-top:2px;font-weight:400;font-size:12px;color:var(--sub)}#listbody small em{font-style:normal;font-weight:700;color:var(--ink)}#listbody small em,#listbody small span{white-space:nowrap}#listbody button i{flex:none;font-style:normal;font-size:13px;color:var(--sub)}
 #listbody button[aria-current=true]{border:2px solid var(--ink)}#listbody button[aria-current=true] b{font-weight:700}
 #tbm:not([hidden])+#testb+#kbb{margin-left:0!important}
 #sect{max-width:220px}
@@ -607,17 +607,19 @@ $("song").onchange=()=>choose($("song").value);
 /* 曲の一覧（曲の時だけ）：五十音順・難易度順・調ごとを切り替えて選ぶ。難易度を出すのはこの画面だけ */
 function songBtn(){$("songb").firstElementChild.textContent=S&&!isBook(S.id)?S.title:"曲を選ぶ"}
 function drawList(){const lvl=CFG.sort==="level",byKey=CFG.sort==="key",box=$("listbody");pressSeg("sort","o",lvl?"level":byKey?"key":"name");
-  const path=id=>{const g=(KEYSIG[id]||[])[1]||[];return byKey&&g.length>1?`<small>${g.map(x=>keyJa(x[1])).join(" → ")}</small>`:""};
-  const row=s=>`<button data-id="${esc(s.id)}"${S&&S.id===s.id?' aria-current="true"':""}><b>${esc(s.title)}${path(s.id)}</b>${lvOf(s.id)?`<i>難易度 ${lvOf(s.id)}</i>`:""}</button>`;
+  const same=k=>KEYSAME[k]||k;
+  /* 転調する曲は、出てくる調を順に出し、いま見ている見出しの調 k を太字にする */
+  const path=(id,k)=>{const g=(KEYSIG[id]||[])[1]||[];return k&&g.length>1?`<small>${g.map(x=>same(x[1])===k?`<em>${keyJa(x[1])}</em>`:`<span>${keyJa(x[1])}</span>`).join(" → ")}</small>`:""};
+  const row=(s,k)=>`<button data-id="${esc(s.id)}"${S&&S.id===s.id?' aria-current="true"':""}><b>${esc(s.title)}${path(s.id,k)}</b>${lvOf(s.id)?`<i>難易度 ${lvOf(s.id)}</i>`:""}</button>`;
   let h=LIST.some(s=>lvOf(s.id))?"<p>難易度は1（やさしい）〜10（難しい）です。元のテンポで弾く時の目安を、楽譜から計算しています。</p>":"";
   if(!LIST.length)h="<p>曲がありません。「曲を追加」から読み込んでください。</p>";
   else if(lvl){let cur;for(const s of LIST.slice().sort((a,b)=>((LEVELS[a.id]||[])[1]||99)-((LEVELS[b.id]||[])[1]||99))){const l=lvOf(s.id)||0;if(l!==cur){cur=l;h+=`<h3>${l?"難易度 "+l:"難易度なし"}</h3>`}h+=row(s)}}
-  else if(byKey){h="<p>曲の中で一番長く使われている調で分けています。途中で調が変わる曲は、曲名の下に変わる順を出しています。長調か短調かは、楽譜から判断した目安です。</p>";
-    const g={};for(const s of LIST){let k=(KEYSIG[s.id]||[])[0]||"";k=KEYSAME[k]||k;(g[k]=g[k]||[]).push(s)}
+  else if(byKey){h="<p>途中で調が変わる曲は、出てくる調すべての見出しに載せています。曲名の下が調の変わる順で、太字がその見出しの調です。長調か短調かは、楽譜から判断した目安です。</p>";
+    const g={};for(const s of LIST){const d=KEYSIG[s.id];for(const k of new Set(d?d[1].map(x=>same(x[1])):[""]))(g[k]=g[k]||[]).push(s)}
     for(const [k,ja,sig] of KEYLIST)if(g[k]){const o=KEYLIST.find(x=>KEYSAME[x[0]]===k);
-      h+=`<h3>${ja}（${keyEn(k)}）${sig}${o?`／${o[1]}（${keyEn(o[0])}）${o[2]}`:""}</h3>`+g[k].map(row).join("")}
-    if(g[""])h+="<h3>調のデータなし</h3>"+g[""].map(row).join("")}
-  else h+=LIST.map(row).join("");
+      h+=`<h3>${ja}（${keyEn(k)}）${sig}${o?`／${o[1]}（${keyEn(o[0])}）${o[2]}`:""}</h3>`+g[k].map(s=>row(s,k)).join("")}
+    if(g[""])h+="<h3>調のデータなし</h3>"+g[""].map(s=>row(s)).join("")}
+  else h+=LIST.map(s=>row(s)).join("");
   box.innerHTML=h;box.querySelectorAll("button").forEach(b=>b.onclick=()=>{$("listov").hidden=true;if(!S||b.dataset.id!==S.id)choose(b.dataset.id)})}
 $("songb").onclick=()=>{drawList();$("listov").hidden=false;const c=$("listbody").querySelector("[aria-current]");if(c)c.scrollIntoView({block:"center"});else $("listbody").scrollTop=0};
 $("sort").querySelectorAll("button").forEach(b=>b.onclick=()=>{CFG.sort=b.dataset.o;saveCfg();drawList();$("listbody").scrollTop=0});
