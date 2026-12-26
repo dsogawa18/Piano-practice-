@@ -114,7 +114,7 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 #warmbody .srow b{font-size:16px}
 #warmbody .srow p{margin:2px 0 0;font-size:14px;color:var(--sub)}
 #warmbody .srow .min{flex:none;font-size:14px;color:var(--sub);white-space:nowrap}
-#warmbody .srow .go{flex:none}
+#warmbody .srow .go,#warmbody .srow .go1{flex:none}
 .pgr{display:grid;justify-content:start;grid-auto-flow:column;gap:0 14px;margin:6px 0 2px;text-align:center;color:var(--ink)}
 .pgr span{display:block;font-size:16px;font-weight:700}
 .pgr small{display:block;font-size:13px;color:var(--sub);font-weight:400}
@@ -380,7 +380,7 @@ aside h2{margin:0;font-size:17px}
   <div class="sheet bk" role="dialog" aria-label="この曲のための準備運動">
     <h2>この曲のための準備運動</h2>
     <div id="warmbody" style="display:flex;flex-direction:column;gap:10px"></div>
-    <div style="display:flex;gap:8px"><button class="pri" id="warmgo" style="flex:1">5分の準備運動を始める</button><button id="warmclose">閉じる</button></div>
+    <div style="display:flex;gap:8px;position:sticky;bottom:-18px;margin:0 -20px -18px;padding:10px 20px 18px;background:var(--bg);z-index:1"><button class="pri" id="warmgo" style="flex:1">5分の準備運動を始める</button><button id="warmclose">閉じる</button></div>
   </div>
 </div>
 <div class="ov" id="listov" hidden>
@@ -515,9 +515,11 @@ let LEVELS={};
 const lvOf=id=>(LEVELS[id]||[])[0];
 /* 曲の調：曲id → [主な調（一番長く使われている調）, [[始まりの小節(1から),調],…]]。調は "A"（イ長調）"F#m"（嬰ヘ短調）の形。教本には付けない */
 let KEYSIG={};
-/* 曲によく出るコード進行：曲id → [{id:弾く楽譜, k:調, g:[度数], c:[コード名], n:出てくる回数, m:[最初に出てくる小節], name:進行の名前（決まった名前がある時だけ）, note:補足, p:楽譜のコード名で確かめた}]。
-   楽譜の音から読み取ったもので、短調も同じ調号の長調で数える */
-let PROG={};
+/* 曲に出てくるコード進行：曲id → [{id:弾く楽譜, v:版, k:調, g:[度数], c:[コード名], o:[[出てくる小節の始まり,終わり],…], name:進行の名前（決まった名前がある時だけ）, note:補足, p:楽譜に印刷されたコード名から}]。
+   p のないものは楽譜の音から読み取ったもの。短調も同じ調号の長調で数える。弾く楽譜は曲ごとに songs/prog/<曲id>.enc.json にまとめてある */
+let PROG={},progP=null;
+const progReady=()=>progP||(progP=(async()=>{try{PROG=JSON.parse(await getTxt("songs/prog.json"))}catch(e){progP=null;return}
+  for(const s in PROG)for(const x of PROG[s])if(!CAT[x.id])CAT[x.id]={id:x.id,title:"進行の練習 "+x.c.join("→"),file:`prog/${s}.enc.json`,v:x.v,book:"prog",n:2}})());
 /* 調の並び：調号の少ない順（♯→♭）、同じ調号の長調と短調は隣どうし。F# と Gb、D#m と Ebm は鍵盤では同じなので1つにまとめる */
 const KEYLIST=[["C","ハ長調","♯♭なし"],["Am","イ短調","♯♭なし"],["G","ト長調","♯1つ"],["Em","ホ短調","♯1つ"],["D","ニ長調","♯2つ"],["Bm","ロ短調","♯2つ"],["A","イ長調","♯3つ"],["F#m","嬰ヘ短調","♯3つ"],["E","ホ長調","♯4つ"],["C#m","嬰ハ短調","♯4つ"],["B","ロ長調","♯5つ"],["G#m","嬰ト短調","♯5つ"],
  ["F#","嬰ヘ長調","♯6つ"],["Gb","変ト長調","♭6つ"],["D#m","嬰ニ短調","♯6つ"],["Ebm","変ホ短調","♭6つ"],["Db","変ニ長調","♭5つ"],["Bbm","変ロ短調","♭5つ"],["Ab","変イ長調","♭4つ"],["Fm","ヘ短調","♭4つ"],["Eb","変ホ長調","♭3つ"],["Cm","ハ短調","♭3つ"],["Bb","変ロ長調","♭2つ"],["Gm","ト短調","♭2つ"],["F","ヘ長調","♭1つ"],["Dm","ニ短調","♭1つ"]];
@@ -527,8 +529,8 @@ const keyEn=k=>k.replace("#","♯").replace("b","♭");
 async function loadCatalog(){try{METERS=JSON.parse(await getTxt("songs/meters.json"))}catch(e){}
   try{LEVELS=JSON.parse(await getTxt("songs/levels.json"))}catch(e){}
   try{KEYSIG=JSON.parse(await getTxt("songs/keys.json"))}catch(e){}
-  try{PROG=JSON.parse(await getTxt("songs/prog.json"))}catch(e){}
-  try{const c=JSON.parse(await getTxt("songs/catalog.json"));CAT={};for(const x of c.songs)CAT[x.id]=x}catch(e){}}
+  try{const c=JSON.parse(await getTxt("songs/catalog.json"));CAT={};for(const x of c.songs)CAT[x.id]=x}catch(e){}
+  progP=null;progReady()}
 /* 装飾音（全曲ぶんを1つのファイルに。曲id → [[種類,小節(0から),拍,手(0=右 1=左),…],…]）
    g=前打音 [[同時に弾く音],…]（弾く順）、t=トリル・p=プラルトリラーやモルデント（主な音,となりの音）、
    a=アルペジオ（手 2=両手をまたぐ）、x=グリッサンドの行き先の音（1=お手本でも鳴らす） */
@@ -2164,17 +2166,23 @@ function wuFeat(){const P=LOG.p[S.id],pc=x=>Math.round(x*100)+"%",W=P&&P.wf?weak
   return Object.keys(FAVG).filter(f=>(F[f]||0)>=.05).sort((a,b)=>F[b]/FAVG[b]-F[a]/FAVG[a]).slice(0,2).map(f=>({f,why:`この曲によく出てくる弾き方です（この曲の約${pc(F[f])}）`}))}
 const WUF={chord:"和音",leap:"跳躍",fast:"速い音",arp:"アルペジオ",scale:"音階の動き",black:"黒鍵",both:"両手を合わせる",left:"左手"};
 const wuHas=id=>CAT[id]&&!bkHidden(CAT[id].book);
+/* この曲に出てくる進行を、よく出る順（CFG.prSort="n"）か、間違えやすい順（"e"：その進行が出てくる小節の、最近7日の間違い・抜けが1小節あたり多い順）に並べる */
+function wuProgs(){const P=LOG.p[S.id],E={},q=wuRange(),D=LOG.d[today()]||{};for(const d of Object.values(P&&P.ed||{}))for(const m in d)E[+m+1]=(E[+m+1]||0)+d[m];
+  const L=(PROG[S.id]||[]).filter(x=>CAT[x.id]).map(x=>{const ms=new Set();for(const [a,b] of x.o)for(let m=a;m<=b;m++)ms.add(m);const e=[...ms].reduce((a,m)=>a+(E[m]||0),0),nr=q&&x.o.find(([a,b])=>a<=q[1]&&b>=q[0]);
+    return {...x,n:x.o.length,m:nr||x.o[0],near:!!nr,e,er:e/ms.size,day:!!D[x.id]}});
+  return L.sort(CFG.prSort==="e"?(a,b)=>b.er-a.er||b.n-a.n:(a,b)=>b.n-a.n||b.er-a.er)}
+const wuProg=x=>({t:x.n>1?"この曲によく出る進行":"この曲に出る進行",p:x.name||x.g.join("→"),pr:x,id:x.id,a:1,b:2});
 /* 準備運動の中身。main=5分の分、ext=延長の分 */
 function wuPlan(key){const main=[],ext=[],hid="hanon-39-"+String(HN39[key]||0).padStart(2,"0"),mi=/m$/.test(key||""),cid="cadence-"+(key||"").replace("#","s");
-  const pr=(PROG[S.id]||[]).filter(x=>CAT[x.id]),same=x=>HN39[x.k]===HN39[key];pr.sort((a,b)=>same(b)-same(a));
+  /* 進行は、選んだ調・いまの区間に出てくるものから、並べた順に。今日もう弾いたものは後に回す */
+  const same=x=>HN39[x.k]===HN39[key]?2:0,pr=wuProgs().sort((a,b)=>a.day-b.day||same(b)+b.near-same(a)-a.near);
   const F=wuFeat(),bk=[];for(const x of F)for(const [id,a,b] of WUBOOK[x.f])if(wuHas(id)&&!bk.some(y=>y.id===id))bk.push({x,id,a,b,ok:pieceOk(id),r:bk.filter(y=>y.x===x).length});
   bk.sort((p,q)=>p.ok-q.ok||p.r-q.r); /* 合格していないもの、やさしいものから。弾き方が2つある時は交互に */
   const sc=(id,a,b,t,p)=>({t,p,id,a,b}),book=y=>({t:`${WUF[y.x.f]}の練習`,p:`${shortB(y.id)} ${y.a}〜${y.b}小節`,why:y.x.why,id:y.id,a:y.a,b:y.b});
-  const prog=x=>({t:"この曲によく出る進行",p:x.name||x.g.join("→"),pr:x,id:x.id,a:1,b:2});
   if(CAT[hid]){main.push(mi?sc(hid,11,17,`音階　${keyJa(key)}`,"ハノン第39番（和声的短音階）"):sc(hid,1,7,`音階　${keyJa(key)}`,"ハノン第39番"));
     ext.push(mi?sc(hid,21,27,`音階　${keyJa(key)}`,"ハノン第39番（旋律的短音階）"):sc(hid,11,17,`音階　${keyJa(key==="F#"?"D#m":Object.keys(HN39).find(k=>/m$/.test(k)&&HN39[k]===HN39[key]))}`,"ハノン第39番（和声的短音階）"))}
   if(CAT[cid])main.push({t:`カデンツ　${keyJa(key)}`,p:"基本の和音 "+(mi?"Ⅰm→Ⅳm→Ⅴ7→Ⅰm":"Ⅰ→Ⅳ→Ⅴ7→Ⅰ"),id:cid,a:1,b:2});
-  if(pr[0])main.push(prog(pr[0]));if(pr[1])ext.push(prog(pr[1]));
+  if(pr[0])main.push(wuProg(pr[0]));if(pr[1])ext.push(wuProg(pr[1]));
   const nb=pr[0]?1:2;bk.slice(0,nb).forEach(y=>main.push(book(y)));bk.slice(nb,nb+(pr[1]?1:2)).forEach(y=>ext.push(book(y)));
   /* 時間の割り当て：合わせて5分・3分。和音は短め、音階と教本は長め */
   const share=(L,T)=>{const w=L.map(x=>x.pr?4:/^cadence/.test(x.id)?3:x.why?6:5),q=w.reduce((a,b)=>a+b,0);let left=T;L.forEach((x,i)=>{x.d=0;x.s=i===L.length-1?left:Math.round(T*w[i]/q/15)*15;left-=x.s})};
@@ -2182,17 +2190,23 @@ function wuPlan(key){const main=[],ext=[],hid="hanon-39-"+String(HN39[key]||0).p
 const shortB=id=>CAT[id].title.replace(/ 25の練習曲| 8小節の練習曲| 100番練習曲| 30番練習曲/,"");
 /* 進行の表：コード名の下に度数 */
 const pgrH=x=>`<div class="pgr">${x.g.map((g,i)=>`<div><span>${esc(x.c[i])}</span><small>${g}</small></div>`).join("")}</div>`;
-const wuProgT=x=>`${x.name?`<b>${esc(x.name)}</b>`:"よく知られた呼び名はありません（度数で覚えます）。"}　この曲に${x.n}回・${x.m[0]===x.m[1]?x.m[0]:x.m[0]+"〜"+x.m[1]}小節など`;
-let wuK=null;
+const wuProgT=(x,bar)=>`${x.name?`<b>${esc(x.name)}</b>`:x.note&&bar?esc(x.note.split("。")[0])+"。":x.note?"4つ全体のよく知られた呼び名はありません。":"よく知られた呼び名はありません（度数で覚えます）。"}　この曲に${x.n}回・${x.m[0]===x.m[1]?x.m[0]:x.m[0]+"〜"+x.m[1]}小節${x.n>1?"など":""}`; /* bar=弾いている間の帯。名前がなければ説明の1文目を出す */
+let wuK=null,wuAll=false;
 function drawWarm(){const K=wuKeys();if(!wuK||!K.L.includes(wuK))wuK=K.k;const P=wuPlan(wuK),box=$("warmbody"),q=K.q;
   const row=(x,i,e)=>`<div class="srow"><div class="x"><b>${esc(x.t)}</b>${x.pr?`${pgrH(x.pr)}<p>${wuProgT(x.pr)}</p>${x.pr.note?`<p>${esc(x.pr.note)}</p>`:""}`:`<p>${esc(x.p)}${x.why?"<br>"+esc(x.why):""}</p>`}</div><span class="min">${wuMin(x.s)}</span><button class="go" data-i="${i}" data-e="${e}" aria-label="${esc(x.t)}から始める">ここから</button></div>`;
-  const ps=[...P.main,...P.ext].filter(x=>x.pr).map(x=>x.pr);
+  const ps=wuProgs(),pi=P.main.findIndex(x=>x.pr),now1=pi<0?null:P.main[pi].id,noE=!ps.some(x=>x.e);
+  const all=ps.length?`<details id="wuall"${wuAll?" open":""}><summary>この曲に出てくる進行をすべて見る（${ps.length}）</summary><div class="wuk" id="prsort" style="margin-top:8px"><span>並べ方：</span><button data-s="n" aria-pressed="${CFG.prSort!=="e"}">よく出る順</button><button data-s="e" aria-pressed="${CFG.prSort==="e"}">間違えやすい順</button></div>`+
+    `<p style="margin:8px 0 0;font-size:13px;color:var(--sub)">${CFG.prSort==="e"?noE?"最近7日の記録に間違いがまだないので、よく出る順に並べています。":"その進行が出てくる小節で、最近7日に間違い・抜けが多かった順です。":"この曲に出てくる回数が多い順です。"}5分のメニューには、選んでいる調と区間に合うものから、この順で1つ選びます。今日弾いたものは後に回します。</p><div style="display:flex;flex-direction:column">`+
+    ps.map((x,i)=>`<div class="srow"><div class="x">${pgrH(x)}<p>${wuProgT(x)}${x.e?`　最近7日の間違い ${x.e}回`:""}</p>${x.note?`<p>${esc(x.note)}</p>`:""}${x.id===now1||x.near||x.day?`<p>${[x.id===now1?"今日のメニュー":"",x.near?"いまの区間に出てきます":"",x.day?"今日弾きました":""].filter(Boolean).join("・")}</p>`:""}</div><button class="go1" data-i="${i}" aria-label="${esc(x.name||x.c.join(" "))}を弾く">これを弾く</button></div>`).join("")+`</div></details>`:"";
   box.innerHTML=`<p style="margin:0">${esc(S.title)}${q?`の${q[0]===q[1]?q[0]:q[0]+"〜"+q[1]}小節`:""}を弾く前の練習です。${wuK?`調は${keyJa(wuK)}に合わせています。`:"この曲は調のデータがないので、音階とカデンツは出していません。"}</p>`+
     (K.L.length>1?`<div class="wuk"><span>この曲に出てくる調：</span>${K.L.map(k=>`<button data-k="${k}" aria-pressed="${k===wuK}">${keyJa(k)}</button>`).join("")}</div>`:"")+
     P.main.map((x,i)=>row(x,i,0)).join("")+
-    (ps.length?`<p style="margin:0;font-size:13px;color:var(--sub)">進行は、曲の和音を簡単な形にしたものです。${ps.every(x=>x.p)?"":"楽譜の音から読み取っているので、違っていることがあります。"}Ⅰ・Ⅳなどの数字（度数）は、その調の何番目の音から作る和音かを表します。短調の所も、同じ調号の長調で数えます。</p>`:`<p style="margin:0;font-size:13px;color:var(--sub)">この曲は、くり返し出てくる進行をはっきり読み取れなかったので、進行の練習は入れていません。</p>`)+
+    (ps.length?`<p style="margin:0;font-size:13px;color:var(--sub)">進行は、曲の和音を簡単な形にしたものです。${ps.every(x=>x.p)?"":"楽譜の音から読み取っているので、和音が1つほど違っていることがあります。"}Ⅰ・Ⅳなどの数字（度数）は、その調の何番目の音から作る和音かを表します。短調の所も、同じ調号の長調で数えます。</p>`:`<p style="margin:0;font-size:13px;color:var(--sub)">この曲の進行のデータを読み込めなかったので、進行の練習は入れていません。</p>`)+all+
     (P.ext.length?`<details><summary>続けたい時の練習（あと3分）</summary><div style="display:flex;flex-direction:column">${P.ext.map((x,i)=>row(x,i,1)).join("")}</div></details>`:"");
   box.querySelectorAll(".wuk button").forEach(b=>b.onclick=()=>{wuK=b.dataset.k;drawWarm()});
+  if(ps.length){$("wuall").ontoggle=e=>{wuAll=e.target.open};$("prsort").querySelectorAll("button").forEach(b=>b.onclick=()=>{CFG.prSort=b.dataset.s;saveCfg();drawWarm()});
+    /* 選んだ進行を、メニューの進行と入れかえて、そこから始める */
+    box.querySelectorAll("button.go1").forEach(b=>b.onclick=()=>{const main=P.main.slice();main[pi]={...wuProg(ps[+b.dataset.i]),s:main[pi].s,d:0};wuStart({main,ext:P.ext},pi)})}
   box.querySelectorAll("button.go").forEach(b=>b.onclick=()=>wuStart(P,+b.dataset.e?P.main.length+ +b.dataset.i:+b.dataset.i));
   $("warmgo").onclick=()=>wuStart(P,0);$("warmgo").disabled=!P.main.length}
 function wuStart(P,i){$("warmov").hidden=true;stopAll();tapState=0;
@@ -2221,7 +2235,7 @@ function wuMore(){const w=WU,n=w.steps.length;
   const s=add.reduce((a,x)=>a+x.s,0);w.more++;add.forEach(x=>w.steps.push({...x,d:0,s:s===180?x.s:60}));wuStep(n)}
 function wuDraw(){const w=WU,x=w.steps[w.i],box=$("wu"),n=w.steps.length,sum=w.steps.reduce((a,x)=>a+x.d,0);box.hidden=false;
   box.innerHTML=(w.done?`<div class="t"><b>準備運動ができました（${wuT(sum)}）</b><span>もう少し指を動かしたい時は、続けられます。</span></div><button id="wumore">あと3分続ける</button><button class="pri" id="wuback">曲の練習に戻る</button>`:
-    `<div class="t"><b>${w.i+1}／${n}　${esc(x.t)}</b>${x.pr?`<span>${wuProgT(x.pr)}　${x.pr.g.join("→")}</span>`:`<span>${esc(x.p)}</span>`}${w.msg==="t"?`<span>　・　${w.i+1<n?"この回が終わったら次へ進みます":"この回で終わりです"}</span>`:""}</div>
+    `<div class="t"><b>${w.i+1}／${n}　${esc(x.t)}</b>${x.pr?`<span>${wuProgT(x.pr,true)}　${x.pr.g.join("→")}</span>`:`<span>${esc(x.p)}</span>`}${w.msg==="t"?`<span>　・　${w.i+1<n?"この回が終わったら次へ進みます":"この回で終わりです"}</span>`:""}</div>
     <div class="c">のこり<b id="wuleft">${wuT(Math.ceil(wuLeft()))}</b></div><div class="c">合計<b id="wusum">${wuT(sum)}</b></div>
     <button id="wuplus">＋1分</button><button id="wunext">${w.i+1<n?"次へ":"終わる"}</button><button id="wuback">曲に戻る</button>`)+
     `<div class="pb" aria-hidden="true">${w.steps.map(x=>`<i style="flex:${x.s}"><u style="width:${Math.min(100,100*x.d/x.s)}%"></u></i>`).join("")}</div>`;
@@ -2232,7 +2246,7 @@ function wuDraw(){const w=WU,x=w.steps[w.i],box=$("wu"),n=w.steps.length,sum=w.s
 /* 準備運動を終わる。wuOff は後片づけだけ（ほかの曲を選んだ時）、wuBack は元の曲・区間に戻る（go=true なら練習も始める） */
 function wuOff(){const w=WU;if(!w)return;stopAll();clearInterval(w.timer);WU=null;Object.assign(CFG,w.cfg);saveCfg();repUI();pressSeg("hands","h",CFG.hand);$("wu").hidden=true;$("go").textContent="● 練習開始";libUI()}
 async function wuBack(go){const w=WU;if(!w||w.nav)return;wuOff();await choose(w.id);if(!S||S.id!==w.id)return;setRange(w.from,w.to);$("score").scrollTop=w.top;if(go)startPractice();else say("曲に戻りました。「練習開始」で始められます。")}
-$("wub").onclick=()=>{if(!S||isBook(S.id)){say("先に曲を選んでください。");return}stopAll();wuK=null;drawWarm();$("warmov").hidden=false;$("warmov").querySelector(".sheet").scrollTop=0};
+$("wub").onclick=async()=>{if(!S||isBook(S.id)){say("先に曲を選んでください。");return}stopAll();const id=S.id;await progReady();if(!S||S.id!==id)return;wuK=null;wuAll=false;drawWarm();$("warmov").hidden=false;$("warmov").querySelector(".sheet").scrollTop=0};
 $("warmclose").onclick=()=>{$("warmov").hidden=true};
 $("warmov").onclick=e=>{if(e.target===$("warmov"))$("warmov").hidden=true};
 /* 練習の記録：練習時間（グラフ）・日ごと・曲ごと。教本の合格や番号ごとの進み具合は「教本メニュー」にあるので、ここには出さない */
