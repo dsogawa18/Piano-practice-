@@ -75,5 +75,7 @@
  "kokoro-yohou":["Eb",[[1,"Eb"],[90,"E"]]],
  "ryusei-pulse":["G",[[1,"G"],[177,"D"],[189,"G"]]],
  "yomosugara":["Eb",[[1,"Eb"],[56,"Ab"],[68,"E"]]],
- "shiroi-yuki":["C#m",[[1,"C#m"]]]
+ "shiroi-yuki":["C#m",[[1,"C#m"]]],
+ "memoria":["D#m",[[1,"D#m"],[91,"Em"],[111,"C#m"],[141,"F#m"],[166,"C"]]],
+ "last-score":["B",[[1,"B"]]]
 }
