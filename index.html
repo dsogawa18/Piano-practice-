@@ -38,7 +38,7 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 #listbody h3{margin:12px 2px 6px;font-size:14px;color:var(--sub)}#listbody h3:first-child{margin-top:0}
 #listbody p{margin:0 2px 10px;font-size:13px;color:var(--sub)}
 #listbody button{display:flex;width:100%;align-items:center;gap:12px;text-align:left;margin-bottom:6px;padding:8px 14px}
-#listbody button b{flex:1;font-weight:500}#listbody button i{flex:none;font-style:normal;font-size:13px;color:var(--sub)}
+#listbody button b{flex:1;font-weight:500}#listbody button small{display:block;margin-top:2px;font-weight:400;font-size:12px;color:var(--sub)}#listbody small em{font-style:normal;font-weight:700;color:var(--ink)}#listbody small em,#listbody small span{white-space:nowrap}#listbody button i{flex:none;font-style:normal;font-size:13px;color:var(--sub)}
 #listbody button[aria-current=true]{border:2px solid var(--ink)}#listbody button[aria-current=true] b{font-weight:700}
 #tbm:not([hidden])+#testb+#kbb{margin-left:0!important}
 #sect{max-width:220px}
@@ -301,7 +301,7 @@ aside h2{margin:0;font-size:17px}
 </div>
 <div class="ov" id="listov" hidden>
   <div class="sheet" role="dialog" aria-label="曲の一覧">
-    <div class="lhead"><h2>曲の一覧</h2><div class="seg" id="sort" role="group" aria-label="並び順"><button data-o="name">五十音順</button><button data-o="level">難易度順</button></div></div>
+    <div class="lhead"><h2>曲の一覧</h2><div class="seg" id="sort" role="group" aria-label="並び順"><button data-o="name">五十音順</button><button data-o="level">難易度順</button><button data-o="key">調ごと</button></div></div>
     <div id="listbody"></div>
     <button class="pri" id="listclose">閉じる</button>
   </div>
@@ -425,8 +425,17 @@ let METERS={};
 /* 曲の難易度：曲id → [段階 1（やさしい）〜10（難しい）, 並べ替え用の細かい値, よみ（漢字などの曲名を五十音順に並べるため）]。楽譜から計算した目安。教本には付けない */
 let LEVELS={};
 const lvOf=id=>(LEVELS[id]||[])[0];
+/* 曲の調：曲id → [主な調（一番長く使われている調）, [[始まりの小節(1から),調],…]]。調は "A"（イ長調）"F#m"（嬰ヘ短調）の形。教本には付けない */
+let KEYSIG={};
+/* 調の並び：調号の少ない順（♯→♭）、同じ調号の長調と短調は隣どうし。F# と Gb、D#m と Ebm は鍵盤では同じなので1つにまとめる */
+const KEYLIST=[["C","ハ長調","♯♭なし"],["Am","イ短調","♯♭なし"],["G","ト長調","♯1つ"],["Em","ホ短調","♯1つ"],["D","ニ長調","♯2つ"],["Bm","ロ短調","♯2つ"],["A","イ長調","♯3つ"],["F#m","嬰ヘ短調","♯3つ"],["E","ホ長調","♯4つ"],["C#m","嬰ハ短調","♯4つ"],["B","ロ長調","♯5つ"],["G#m","嬰ト短調","♯5つ"],
+ ["F#","嬰ヘ長調","♯6つ"],["Gb","変ト長調","♭6つ"],["D#m","嬰ニ短調","♯6つ"],["Ebm","変ホ短調","♭6つ"],["Db","変ニ長調","♭5つ"],["Bbm","変ロ短調","♭5つ"],["Ab","変イ長調","♭4つ"],["Fm","ヘ短調","♭4つ"],["Eb","変ホ長調","♭3つ"],["Cm","ハ短調","♭3つ"],["Bb","変ロ長調","♭2つ"],["Gm","ト短調","♭2つ"],["F","ヘ長調","♭1つ"],["Dm","ニ短調","♭1つ"]];
+const KEYSAME={"F#":"Gb","D#m":"Ebm"};
+const keyJa=k=>(KEYLIST.find(x=>x[0]===k)||["",k])[1];
+const keyEn=k=>k.replace("#","♯").replace("b","♭");
 async function loadCatalog(){try{METERS=JSON.parse(await getTxt("songs/meters.json"))}catch(e){}
   try{LEVELS=JSON.parse(await getTxt("songs/levels.json"))}catch(e){}
+  try{KEYSIG=JSON.parse(await getTxt("songs/keys.json"))}catch(e){}
   try{const c=JSON.parse(await getTxt("songs/catalog.json"));CAT={};for(const x of c.songs)CAT[x.id]=x}catch(e){}}
 /* 装飾音（全曲ぶんを1つのファイルに。曲id → [[種類,小節(0から),拍,手(0=右 1=左),…],…]）
    g=前打音 [[同時に弾く音],…]（弾く順）、t=トリル・p=プラルトリラーやモルデント（主な音,となりの音）、
@@ -648,14 +657,22 @@ $("to").onchange=()=>{stopAll();setRange(Math.min(+$("from").value,+$("to").valu
 $("sect").onchange=()=>{const v=$("sect").value;if(!v)return;const [a,b]=v.split("-").map(Number);stopAll();tapState=0;setRange(a,b);scrollToRow(rowOf[a-1],true)};
 $("whole").onclick=()=>{stopAll();tapState=0;setRange(1,N)};
 $("song").onchange=()=>choose($("song").value);
-/* 曲の一覧（曲の時だけ）：五十音順と難易度順を切り替えて選ぶ。難易度を出すのはこの画面だけ */
+/* 曲の一覧（曲の時だけ）：五十音順・難易度順・調ごとを切り替えて選ぶ。難易度を出すのはこの画面だけ */
 function songBtn(){$("songb").firstElementChild.textContent=S&&!isBook(S.id)?S.title:"曲を選ぶ"}
-function drawList(){const lvl=CFG.sort==="level",box=$("listbody");pressSeg("sort","o",lvl?"level":"name");
-  const row=s=>`<button data-id="${esc(s.id)}"${S&&S.id===s.id?' aria-current="true"':""}><b>${esc(s.title)}</b>${lvOf(s.id)?`<i>難易度 ${lvOf(s.id)}</i>`:""}</button>`;
+function drawList(){const lvl=CFG.sort==="level",byKey=CFG.sort==="key",box=$("listbody");pressSeg("sort","o",lvl?"level":byKey?"key":"name");
+  const same=k=>KEYSAME[k]||k;
+  /* 転調する曲は、出てくる調を順に出し、いま見ている見出しの調 k を太字にする */
+  const path=(id,k)=>{const g=(KEYSIG[id]||[])[1]||[];return k&&g.length>1?`<small>${g.map(x=>same(x[1])===k?`<em>${keyJa(x[1])}</em>`:`<span>${keyJa(x[1])}</span>`).join(" → ")}</small>`:""};
+  const row=(s,k)=>`<button data-id="${esc(s.id)}"${S&&S.id===s.id?' aria-current="true"':""}><b>${esc(s.title)}${path(s.id,k)}</b>${lvOf(s.id)?`<i>難易度 ${lvOf(s.id)}</i>`:""}</button>`;
   let h=LIST.some(s=>lvOf(s.id))?"<p>難易度は1（やさしい）〜10（難しい）です。元のテンポで弾く時の目安を、楽譜から計算しています。</p>":"";
   if(!LIST.length)h="<p>曲がありません。「曲を追加」から読み込んでください。</p>";
   else if(lvl){let cur;for(const s of LIST.slice().sort((a,b)=>((LEVELS[a.id]||[])[1]||99)-((LEVELS[b.id]||[])[1]||99))){const l=lvOf(s.id)||0;if(l!==cur){cur=l;h+=`<h3>${l?"難易度 "+l:"難易度なし"}</h3>`}h+=row(s)}}
-  else h+=LIST.map(row).join("");
+  else if(byKey){h="<p>途中で調が変わる曲は、出てくる調すべての見出しに載せています。曲名の下が調の変わる順で、太字がその見出しの調です。長調か短調かは、楽譜から判断した目安です。</p>";
+    const g={};for(const s of LIST){const d=KEYSIG[s.id];for(const k of new Set(d?d[1].map(x=>same(x[1])):[""]))(g[k]=g[k]||[]).push(s)}
+    for(const [k,ja,sig] of KEYLIST)if(g[k]){const o=KEYLIST.find(x=>KEYSAME[x[0]]===k);
+      h+=`<h3>${ja}（${keyEn(k)}）${sig}${o?`／${o[1]}（${keyEn(o[0])}）${o[2]}`:""}</h3>`+g[k].map(s=>row(s,k)).join("")}
+    if(g[""])h+="<h3>調のデータなし</h3>"+g[""].map(s=>row(s)).join("")}
+  else h+=LIST.map(s=>row(s)).join("");
   box.innerHTML=h;box.querySelectorAll("button").forEach(b=>b.onclick=()=>{$("listov").hidden=true;if(!S||b.dataset.id!==S.id)choose(b.dataset.id)})}
 $("songb").onclick=()=>{drawList();$("listov").hidden=false;const c=$("listbody").querySelector("[aria-current]");if(c)c.scrollIntoView({block:"center"});else $("listbody").scrollTop=0};
 $("sort").querySelectorAll("button").forEach(b=>b.onclick=()=>{CFG.sort=b.dataset.o;saveCfg();drawList();$("listbody").scrollTop=0});
