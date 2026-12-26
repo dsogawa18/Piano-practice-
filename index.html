@@ -548,6 +548,8 @@ let LEVELS={};
 const lvOf=id=>(LEVELS[id]||[])[0];
 /* 曲の調：曲id → [主な調（一番長く使われている調）, [[始まりの小節(1から),調],…]]。調は "A"（イ長調）"F#m"（嬰ヘ短調）の形。教本には付けない */
 let KEYSIG={};
+/* ハノン21〜60番の、元の本の指番号：{曲id:[右手の小節ごと, 左手の小節ごと]}。小節の音を順に（和音は低い音から）1音1文字、0は番号なし */
+let FGBOOK={};
 /* 曲に出てくるコード進行：曲id → [{id:弾く楽譜, v:版, k:調, g:[度数], c:[コード名], o:[[出てくる小節の始まり,終わり],…], name:進行の名前（決まった名前がある時だけ）, note:補足, p:楽譜に印刷されたコード名から}]。
    p のないものは楽譜の音から読み取ったもの。短調も同じ調号の長調で数える。弾く楽譜は曲ごとに songs/prog/<曲id>.enc.json にまとめてある */
 let PROG={},progP=null;
@@ -562,6 +564,7 @@ const keyEn=k=>k.replace("#","♯").replace("b","♭");
 async function loadCatalog(){try{METERS=JSON.parse(await getTxt("songs/meters.json"))}catch(e){}
   try{LEVELS=JSON.parse(await getTxt("songs/levels.json"))}catch(e){}
   try{KEYSIG=JSON.parse(await getTxt("songs/keys.json"))}catch(e){}
+  try{FGBOOK=JSON.parse(await getTxt("songs/fingers.json"))}catch(e){}
   try{const c=JSON.parse(await getTxt("songs/catalog.json"));CAT={};for(const x of c.songs)CAT[x.id]=x}catch(e){}
   progP=null;progReady()}
 /* 装飾音（全曲ぶんを1つのファイルに。曲id → [[種類,小節(0から),拍,手(0=右 1=左),…],…]）
@@ -863,18 +866,24 @@ function fingerHand(ev,left){
     prev={T,c,t:e.t,off:Math.max(...nw.map(q=>q.end))}});
   back(ev.length-1);return out}
 
-const fgOn=()=>DR&&DR.fg?true:S&&isBook(S.id)?!!CFG.fgB:CFG.fg!==false; /* 教本は楽譜に指番号が印刷されているので、はじめはオフ */
+/* 楽譜に指番号が印刷されている教本。書き起こした番（下の番号から後ろ）には印刷されていないので、曲と同じに扱う */
+const FG_BARE={hanon:21,cz139:4,cz299:1,cz453:8,cz740:1,cz821:20,cz840:11};
+const fgPrinted=id=>{if(!isBook(id))return false;const [b,n]=id.split("-");return !(b in FG_BARE&&+n>=FG_BARE[b])};
+const fgOn=()=>DR&&DR.fg?true:S&&fgPrinted(S.id)?!!CFG.fgB:CFG.fg!==false; /* 印刷されている教本は、はじめはオフ */
 const fgKey=(m,b,h,p)=>`${m}:${Math.round(b*1000)}:${h}:${p}`;
 /* FGA=全部の音の指 [{k,m,beat,h,p,f,own,show}]（手ごと・楽譜の順）、FG=そのうち画面に出している番号（x,y,row,el が付く） */
 let FGA=[],FG=[],fgTop=[],rowBox=[],fgSel=null,fgEdit=false;
 function fgCalc(){const mine=(LOG.fg||{})[S.id]||{},R=[];let t0=0;const T=S.N.map((_,m)=>{const t=t0,b=(S.tempo.filter(x=>x[0]<=m).pop()||S.tempo[0])[1];t0+=S.M[m][4]*60/b;return [t,60/b]});
   for(const h of [0,1]){const by=new Map();S.N.forEach((a,m)=>{for(const n of a){if(n[4]||n[3]!==h)continue;const g=m*1e6+Math.round(n[0]*1000);let e=by.get(g);if(!e)by.set(g,e={m,b:n[0],t:T[m][0]+n[0]*T[m][1],end:{},n:[]});
       e.end[n[2]]=Math.max(e.end[n[2]]||0,e.t+n[1]*T[m][1]);if(!e.n.some(x=>x[0]===n[2])){const o=mine[fgKey(m,n[0],h,n[2])];e.n.push([n[2],o&&o[0]||0])}}});
-    const ev=[...by.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1]);const out=fingerHand(ev,h===1),C=[];
-    ev.forEach((e,i)=>{const L=[];for(const [p,o] of e.n.slice().sort((a,b)=>a[0]-b[0])){const f=o||((out[i]||[]).find(x=>x[0]===p)||[])[1];if(f)L.push({k:fgKey(e.m,e.b,h,p),m:e.m,beat:e.b,h,p,f,own:!!o,show:false})}
+    const ev=[...by.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1]);fgBook(ev,h);const out=fingerHand(ev,h===1),C=[];
+    ev.forEach((e,i)=>{const L=[];for(const [p,o] of e.n.slice().sort((a,b)=>a[0]-b[0])){const f=o||((out[i]||[]).find(x=>x[0]===p)||[])[1],k=fgKey(e.m,e.b,h,p),own=!!(mine[k]&&mine[k][0]);if(f)L.push({k,m:e.m,beat:e.b,h,p,f,own,book:!own&&!!o,show:false})}
       if(L.length)C.push({L,t:e.t,off:Math.max(...Object.values(e.end)),b:T[e.m][1],row:rowOf[e.m]})});
     fgPick(C,h===1);for(const c of C)R.push(...c.L)}
   return R}
+/* 元の本の指番号が書き写してある曲は、その番号に決める（自分で登録した番号が先）。小節の音の数が合わない所は使わない */
+function fgBook(ev,h){const B=(FGBOOK[S.id]||[])[h];if(!B)return;const g=new Map();for(const e of ev)(g.get(e.m)||g.set(e.m,[]).get(e.m)).push(...e.n.sort((a,b)=>a[0]-b[0]));
+  for(const [m,L] of g){const s=B[m]||"";if(s.length===L.length)L.forEach((x,i)=>{if(!x[1])x[1]=+s[i]})}}
 /* 市販の楽譜と同じように、番号を付ける音を選ぶ：段の始め・休みの後・指くぐりや手の位置が変わる所だけ。
    隣の音から自然に決まる指（1音となりなら隣の指）、少し前に同じ音を同じ指で弾いた所、オクターブ、前と同じ指の和音には付けない */
 function fgPick(C,left){const sg=left?-1:1;let pv=null,mem=new Map(),ch="";
@@ -992,7 +1001,7 @@ function fgTap(e){if(!fgEdit||!FGA.length)return false;const el=e.target.closest
   if(practicing||demoOn)halt();fgShow(best.k);return true}
 function fgShow(k){fgSel=k;fgKeep(fgDraw);fgPanel()}
 function fgPanel(){const e=FG.find(x=>x.k===fgSel);if(!e){fgClose();return}
-  $("fgt").textContent=`${where({m:e.m,beat:e.beat})}　${e.h?"左手":"右手"}の「${nm(e.p,e.m)}」　${e.own?"登録した番号":"おすすめ"}：${e.f}`;
+  $("fgt").textContent=`${where({m:e.m,beat:e.beat})}　${e.h?"左手":"右手"}の「${nm(e.p,e.m)}」　${e.own?"登録した番号":e.book?"元の本の番号":"おすすめ"}：${e.f}`;
   const box=$("fgn");box.textContent="";for(let f=1;f<=5;f++){const b=document.createElement("button");b.textContent=f;if(f===e.f)b.className=e.own?"own":"rec";b.setAttribute("aria-pressed",f===e.f);b.onclick=()=>fgSet(f);box.appendChild(b)}
   $("fgd").disabled=!e.own;$("fgp").hidden=false;
   const r=rowEls[e.row].getBoundingClientRect(),sc=$("score").getBoundingClientRect();if(r.top<sc.top||r.bottom>sc.bottom)$("score").scrollTop+=r.top-sc.top-sc.height*.3;
@@ -1003,8 +1012,8 @@ function fgSet(f){if(!fgSel)return;const A=LOG.fg=LOG.fg||{};(A[S.id]=A[S.id]||{
 /* 前後の音：同じ手の中で、楽譜の順に（和音は低い音から） */
 function fgStep(d){const i=FGA.findIndex(e=>e.k===fgSel),n=FGA[i+d];if(n&&n.h===FGA[i].h)fgShow(n.k)}
 $("fgl").onclick=()=>fgStep(-1);$("fgr").onclick=()=>fgStep(1);$("fgd").onclick=()=>fgSet(0);$("fgx").onclick=()=>fgClose();
-$("fgb").onclick=()=>{if(!S)return;const v=!fgOn();if(DR)DR.fg=false;if(isBook(S.id))CFG.fgB=v;else CFG.fg=v;saveCfg();fgKeep(fgOpen);
-  say(v?"指番号を出しました。黒はおすすめ、紫は自分で登録した番号です。":"指番号を消しました。登録した番号は残っています。")};
+$("fgb").onclick=()=>{if(!S)return;const v=!fgOn();if(DR)DR.fg=false;if(fgPrinted(S.id))CFG.fgB=v;else CFG.fg=v;saveCfg();fgKeep(fgOpen);
+  say(v?`指番号を出しました。黒は${FGBOOK[S.id]?"元の本の番号":"おすすめ"}、紫は自分で登録した番号です。`:"指番号を消しました。登録した番号は残っています。")};
 $("fge").onclick=()=>{fgEdit=!fgEdit;$("fge").setAttribute("aria-pressed",fgEdit);if(!fgEdit)fgClose();else if(practicing||demoOn)halt();
   say(fgEdit?"番号を付けたい音符を押してください。終わったら「番号を登録」をもう一度押します。":"登録を終わりました。小節を押すと区間を選べます。")};
 
