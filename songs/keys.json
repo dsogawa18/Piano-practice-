@@ -78,5 +78,22 @@
  "shiroi-yuki":["C#m",[[1,"C#m"]]],
  "memoria":["D#m",[[1,"D#m"],[91,"Em"],[111,"C#m"],[141,"F#m"],[166,"C"]]],
  "last-score":["B",[[1,"B"]]],
- "mother-goose":["F#m",[[1,"F#m"]]]
+ "mother-goose":["F#m",[[1,"F#m"]]],
+ "shinkai-shoujo":["Bm",[[1,"Bm"],[99,"C#m"]]],
+ "bake-no-hana":["C#m",[[1,"C#m"],[19,"Bb"],[27,"Cm"],[41,"C#m"],[65,"Bm"]]],
+ "kuu-ni-naru":["F#",[[1,"F#"],[94,"G"]]],
+ "calc":["F#",[[1,"F#"]]],
+ "vampire":["C#m",[[1,"C#m"]]],
+ "hare-wo-matsu":["D",[[1,"D"]]],
+ "shayou":["Dm",[[1,"Dm"]]],
+ "miku-shoushitsu":["Fm",[[1,"Fm"],[51,"Bbm"],[99,"Fm"],[155,"Bbm"],[203,"Fm"],[251,"G#m"]]],
+ "tokyo-teddy-bear":["Am",[[1,"Am"],[21,"Cm"],[29,"Am"],[45,"Cm"],[53,"Am"],[57,"Cm"],[72,"Am"]]],
+ "hitchcock":["Db",[[1,"Db"]]],
+ "ikanaide":["Cm",[[1,"Cm"]]],
+ "nomad":["Am",[[1,"Am"]]],
+ "suna-no-wakusei":["Bbm",[[1,"Bbm"]]],
+ "yoru-ni-kakeru":["Cm",[[1,"Cm"],[105,"Bm"],[114,"Dm"]]],
+ "yuusha":["Gm",[[1,"Gm"]]],
+ "hibana":["Ebm",[[1,"Ebm"],[39,"F#m"],[55,"Ebm"],[87,"F#m"],[103,"Ebm"],[130,"F#m"],[146,"Gm"]]],
+ "haruka":["Db",[[1,"C"],[23,"Db"],[74,"D"]]]
 }
