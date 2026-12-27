@@ -551,7 +551,7 @@ let LEVELS={};
 const lvOf=id=>(LEVELS[id]||[])[0];
 /* 曲の調：曲id → [主な調（一番長く使われている調）, [[始まりの小節(1から),調],…]]。調は "A"（イ長調）"F#m"（嬰ヘ短調）の形。教本には付けない */
 let KEYSIG={};
-/* ハノン21〜60番の、元の本の指番号：{曲id:[右手の小節ごと, 左手の小節ごと]}。小節の音を順に（和音は低い音から）1音1文字、0は番号なし */
+/* ハノン21〜60番とツェルニー Op.139 の4〜100番の、元の本の指番号：{曲id:[右手の小節ごと, 左手の小節ごと]}。小節の音を順に（和音は低い音から）1音1文字、0は番号なし */
 let FGBOOK={};
 /* 曲に出てくるコード進行：曲id → [{id:弾く楽譜, v:版, k:調, g:[度数], c:[コード名], o:[[出てくる小節の始まり,終わり],…], name:進行の名前（決まった名前がある時だけ）, note:補足, p:楽譜に印刷されたコード名から}]。
    p のないものは楽譜の音から読み取ったもの。短調も同じ調号の長調で数える。弾く楽譜は曲ごとに songs/prog/<曲id>.enc.json にまとめてある */
@@ -882,11 +882,13 @@ function fgCalc(){const mine=(LOG.fg||{})[S.id]||{},R=[];let t0=0;const T=S.N.ma
     const ev=[...by.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1]);fgBook(ev,h);const out=fingerHand(ev,h===1),C=[];
     ev.forEach((e,i)=>{const L=[];for(const [p,o] of e.n.slice().sort((a,b)=>a[0]-b[0])){const f=o||((out[i]||[]).find(x=>x[0]===p)||[])[1],k=fgKey(e.m,e.b,h,p),own=!!(mine[k]&&mine[k][0]);if(f)L.push({k,m:e.m,beat:e.b,h,p,f,own,book:!own&&!!o,show:false})}
       if(L.length)C.push({L,t:e.t,off:Math.max(...Object.values(e.end)),b:T[e.m][1],row:rowOf[e.m]})});
-    fgPick(C,h===1);for(const c of C)R.push(...c.L)}
+    fgPick(C,h===1);const all=fgSparse();for(const c of C){if(all)for(const e of c.L)if(e.book)e.show=true;R.push(...c.L)}}
   return R}
 /* 元の本の指番号が書き写してある曲は、その番号に決める（自分で登録した番号が先）。小節の音の数が合わない所は使わない */
 function fgBook(ev,h){const B=(FGBOOK[S.id]||[])[h];if(!B)return;const g=new Map();for(const e of ev)(g.get(e.m)||g.set(e.m,[]).get(e.m)).push(...e.n.sort((a,b)=>a[0]-b[0]));
   for(const [m,L] of g){const s=B[m]||"";if(s.length===L.length)L.forEach((x,i)=>{if(!x[1])x[1]=+s[i]})}}
+/* 要所だけに番号がある本（ツェルニー）は、本にある番号を全部出す。全部の音に番号を書き写した曲（ハノン）は、下の fgPick で選ぶ */
+function fgSparse(){const t=(FGBOOK[S.id]||[]).flat().join("");return !!t&&t.replace(/0/g,"").length<t.length*.8}
 /* 市販の楽譜と同じように、番号を付ける音を選ぶ：段の始め・休みの後・指くぐりや手の位置が変わる所だけ。
    隣の音から自然に決まる指（1音となりなら隣の指）、少し前に同じ音を同じ指で弾いた所、オクターブ、前と同じ指の和音には付けない */
 function fgPick(C,left){const sg=left?-1:1;let pv=null,mem=new Map(),ch="";
