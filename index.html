@@ -47,6 +47,12 @@ select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:
 #midi.on i{background:var(--ink)}
 #go{background:var(--red);border-color:var(--red);color:#fff;font-weight:700;min-width:120px}
 #go.on{background:#fff;color:var(--red)}
+#whob{max-width:9.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#whobody{display:flex;flex-direction:column;gap:8px}
+#whobody .p{display:flex;gap:8px}#whobody .p .n{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#whobody .p .n[aria-current=true]{border:2px solid var(--ink);font-weight:700}
+.who1{display:flex;gap:8px}.who1 input{flex:1;font:inherit;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#fff}
+#whomsg{margin:0;font-size:14px;color:var(--sub)}
 .status{flex:none;font-size:14px;color:var(--sub);padding:4px 16px;min-height:1.5em;background:var(--bg)}
 .main{flex:1;display:flex;min-height:0}
 #score{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 12px 40vh;scroll-behavior:auto}
@@ -323,6 +329,7 @@ aside h2{margin:0;font-size:17px}
   <button id="upb" hidden>テンポを上げる</button>
   <button id="go">● 練習開始</button>
   <button id="sumb">記録</button>
+  <button id="whob" aria-haspopup="dialog"></button>
   <button id="setb">設定</button>
 </header>
 <div class="status" id="status">準備しています…</div>
@@ -424,9 +431,19 @@ aside h2{margin:0;font-size:17px}
     <button class="pri" id="listclose">閉じる</button>
   </div>
 </div>
+<div class="ov" id="whoov" hidden>
+  <div class="sheet" role="dialog" aria-label="使う人">
+    <h2>使う人</h2>
+    <p style="margin:0;font-size:14px;color:var(--sub)">練習の記録・苦手の分析・テスト・登録した指番号・設定は、人ごとに別々に残ります。曲と教本は共通です。</p>
+    <div id="whobody"></div>
+    <form class="who1" id="whoform"><input id="whoname" maxlength="20" autocomplete="off"><button id="whook"></button><button type="button" id="whocan">やめる</button></form>
+    <p id="whomsg" role="status"></p>
+    <button class="pri" id="whoclose">閉じる</button>
+  </div>
+</div>
 <div class="ov" id="sumov" hidden>
   <div class="sheet bk" role="dialog" aria-label="練習の記録">
-    <h2>練習の記録</h2>
+    <h2>練習の記録<span class="whon"></span></h2>
     <div class="tabs" id="sumtabs" role="tablist"><button data-t="time" role="tab">練習時間</button><button data-t="day" role="tab">日ごと</button><button data-t="song" role="tab">曲ごと</button></div>
     <div id="sumbody" style="display:flex;flex-direction:column;gap:10px"></div>
     <button class="pri" id="sumclose">閉じる</button>
@@ -520,11 +537,24 @@ function keySides(){const n=S.M.length,H=[];for(let m=0;m<n;m++){const h=new Arr
   return out}
 const HN={R:"右手",L:"左手"};
 
+/* ---------- 使う人 ----------
+   WHO.l[id]=[名前, 名前を決めた時刻]。id "1" は、人を分ける前からの記録を引きつぐ人で、保存する名前も前のまま（"pp-log" など）。
+   ほかの人は後ろに id を付けた別の名前（"pp-log:id" など）に保存する。合言葉・合鍵・曲は共通。
+   人を切り替える時はページを開き直すので、UID は開いている間は変わらない */
+let WHO={l:{"1":["",0]}},UID="1";
+const mergeWho=(a,b)=>{const l={...a.l};for(const [k,v] of Object.entries((b&&b.l)||{}))if(!l[k]||v[1]>l[k][1])l[k]=v;return {l}};
+try{WHO=mergeWho(WHO,JSON.parse(localStorage.getItem("pp-users")||"null"));const u=localStorage.getItem("pp-user");if(u&&WHO.l[u])UID=u}catch(e){}
+const saveWho=()=>localStorage.setItem("pp-users",JSON.stringify(WHO));
+const UK=k=>UID==="1"?k:k+":"+UID;
+const whoIds=()=>Object.keys(WHO.l).sort((a,b)=>a==="1"?-1:b==="1"?1:a<b?-1:1);
+const whoName=id=>WHO.l[id][0]||"1人目（名前なし）";
+const whoMany=()=>whoIds().length>1;
+
 /* ---------- 設定 ---------- */
 const ACTS=[["restart","区間の頭に戻る"],["prev","前の段へ"],["next","次の段へ"],["toggle","練習の開始／停止"],["demo","お手本の再生／停止"],["none","何もしない"]];
 const KEYS=[[21,"ラ（A0）","いちばん左の白鍵"],[22,"シ♭（A♯0）","いちばん左の黒鍵"],[23,"シ（B0）","左から2つめの白鍵"],[108,"ド（C8）","いちばん右の白鍵"]];
 let CFG={keyOps:false,map:{21:"restart",22:"prev",23:"next",108:"toggle"},mode:"follow",hand:"B",last:null,rep:true,judge:"strict",lib:"song",sort:"name",lastSong:null,lastBook:null};
-try{const c=JSON.parse(localStorage.getItem("pp-cfg")||"null");if(c)CFG=Object.assign(CFG,c,{map:Object.assign(CFG.map,c.map||{})})}catch(e){}
+try{const c=JSON.parse(localStorage.getItem(UK("pp-cfg"))||"null");if(c)CFG=Object.assign(CFG,c,{map:Object.assign(CFG.map,c.map||{})})}catch(e){}
 /* 鍵盤の端での操作は、はじめはオフ。以前の「オン」が端末に残っていても一度だけオフにする（その後に設定でオンにしたら、そのまま残る） */
 if(!CFG.keyOff1){CFG.keyOps=false;CFG.keyOff1=true}
 /* DR=提案の練習の間の状態（「提案の練習」の節）。その間だけ変えている手・進み方などは、設定には残さない */
@@ -533,7 +563,7 @@ let DR=null;
 let WU=null;
 /* UP=テンポを上げる練習の間の状態（「テンポを上げる練習」の節）。これも同じ */
 let UP=null;
-const saveCfg=()=>{try{localStorage.setItem("pp-cfg",JSON.stringify(DR||WU||UP?{...CFG,...(DR&&DR.cfg),...(UP&&UP.cfg),...(WU&&WU.cfg)}:CFG))}catch(e){}};
+const saveCfg=()=>{try{localStorage.setItem(UK("pp-cfg"),JSON.stringify(DR||WU||UP?{...CFG,...(DR&&DR.cfg),...(UP&&UP.cfg),...(WU&&WU.cfg)}:CFG))}catch(e){}};
 
 /* ---------- 曲の保存（この端末の中だけ） ---------- */
 let db=null;
@@ -1122,7 +1152,7 @@ function featG(){const last={},hist={R:[],L:[]};
       if(hs.length===4){const iv=[hs[1]-hs[0],hs[2]-hs[1],hs[3]-hs[2]],same=iv.every(x=>x>0)||iv.every(x=>x<0);
         if(same&&iv.every(x=>Math.abs(x)>=3&&Math.abs(x)<=5))f.push("arp");if(same&&iv.every(x=>Math.abs(x)>=1&&Math.abs(x)<=2))f.push("scale")}
       last[h]={t:g.bt,r:ref};g.F[h]=f}}}
-let LOG={p:{},f:{},tests:{}};try{const x=JSON.parse(localStorage.getItem("pp-log")||"null");if(x)LOG=Object.assign(LOG,x)}catch(e){}
+let LOG={p:{},f:{},tests:{}};try{const x=JSON.parse(localStorage.getItem(UK("pp-log"))||"null");if(x)LOG=Object.assign(LOG,x)}catch(e){}
 /* 日ごと・曲ごとの練習：LOG.d[日][曲]=[練習した秒数, 通した回数, 自由に弾いた秒数（あれば）]（最近800日分）。
    この記録が無かった頃の分は、残っている「練習1回分」の記録（LOG.ss）から作る */
 const DAYS=800,SSMAX=400;
@@ -1130,7 +1160,7 @@ const daysOf=L=>{if(L.d)return L.d;const D={};for(const x of (L.ss||[])){if(!x.s
 LOG.d=daysOf(LOG);
 function dayAdd(id,sec,n){const d=today(),y=LOG.d[d]||(LOG.d[d]={}),e=y[id]||(y[id]=[0,0]);e[0]+=sec;e[1]+=n;
   const ks=Object.keys(LOG.d).sort();while(ks.length>DAYS)delete LOG.d[ks.shift()]}
-const saveLog=()=>{try{localStorage.setItem("pp-log",JSON.stringify(LOG))}catch(e){}syncDirty()};
+const saveLog=()=>{try{localStorage.setItem(UK("pp-log"),JSON.stringify(LOG))}catch(e){}syncDirty()};
 /* ---------- 他の端末との同期 ----------
    合言葉から「置き場所の名前」と「鍵」を作り、記録を鍵をかけたまま GitHub（このサイトと同じリポジトリの pp-sync ブランチ）に置く。
    読むのはどの端末でもでき（合言葉が要る）、書くのは「書き込み用の合鍵（GitHub のトークン）」を入れた端末だけ。 */
@@ -1181,8 +1211,10 @@ const syncSay=t=>{SY.msg=t;for(const i of ["syncst","syncst2","syncst3"]){const 
 const hhmm=t=>new Date(t).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
 const ghH=()=>{const h={Accept:"application/vnd.github+json"};if(GHT)h.Authorization="Bearer "+GHT;return h};
 const ghErr=(r,what)=>new Error(r.status===401?"書き込み用の合鍵が正しくないか、期限が切れています。設定で入れ直してください":r.status===403?(what+"が断られました（HTTP 403）。合鍵の「Contents」が「Read and write」か、少し時間をおいて試してください"):(what+" HTTP "+r.status));
-/* 置き場所の記録を読む → {remote, sha} */
-async function ghRead(){const path="log/"+SY.id+".json";
+/* 置き場所：記録は人ごとに別のファイル（最初の人は log/<置き場所の名前>.json のまま）、使う人の一覧は -who */
+const logPath=()=>"log/"+SY.id+(UID==="1"?"":"-"+UID)+".json",whoPath=()=>"log/"+SY.id+"-who.json";
+/* 置き場所のファイルを読む → {remote, sha} */
+async function ghRead(path=logPath()){
   const r=await fetch(GH+"/contents/"+path+"?ref="+SB+"&t="+Date.now(),{headers:ghH(),cache:"no-store"});
   if(r.status===404)return {remote:null,sha:null,at:0};if(!r.ok)throw ghErr(r,"読み込み");
   const j=await r.json();let txt=j.content?atob(j.content.replace(/\s/g,"")):"";
@@ -1190,11 +1222,12 @@ async function ghRead(){const path="log/"+SY.id+".json";
   const e=JSON.parse(txt);let remote;
   try{remote=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},SY.key,b64(e.data))))}catch(x){throw new Error("同期データを開けません")}
   return {remote,sha:j.sha,at:e.at||0}}
-async function ghWrite(sha,retry){const path="log/"+SY.id+".json";const body=JSON.stringify(LOG);
+async function ghPut(path,body,sha,message){
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const data=await crypto.subtle.encrypt({name:"AES-GCM",iv},SY.key,new TextEncoder().encode(body));
-  const put={message:"練習記録の同期",content:btoa(JSON.stringify({v:1,at:Date.now(),iv:u8b64(iv),data:u8b64(data)})),branch:SB};if(sha)put.sha=sha;
-  const r=await fetch(GH+"/contents/"+path,{method:"PUT",headers:ghH(),body:JSON.stringify(put)});
+  const put={message,content:btoa(JSON.stringify({v:1,at:Date.now(),iv:u8b64(iv),data:u8b64(data)})),branch:SB};if(sha)put.sha=sha;
+  return fetch(GH+"/contents/"+path,{method:"PUT",headers:ghH(),body:JSON.stringify(put)})}
+async function ghWrite(sha,retry){const body=JSON.stringify(LOG),r=await ghPut(logPath(),body,sha,"練習記録の同期");
   if(r.ok){SY.lastHash=body;SY.dirty=false;SY.at=Date.now();return}
   if(!retry&&(r.status===404||r.status===422)){/* 置き場所のブランチがまだ無ければ作る */
     const m=await fetch(GH+"/git/ref/heads/main",{headers:ghH(),cache:"no-store"});
@@ -1202,13 +1235,20 @@ async function ghWrite(sha,retry){const path="log/"+SY.id+".json";const body=JSO
       if(c.ok||c.status===422)return ghWrite(sha,true)}}
   if(!retry&&r.status===409){const x=await ghRead();merge(x.remote);return ghWrite(x.sha,true)}
   throw ghErr(r,"書き込み")}
+/* 使う人の一覧を合わせる（名前は新しく決めた方）。記録を先に済ませてから呼ぶ */
+async function syncWho(retry){const x=await ghRead(whoPath()),m=mergeWho(WHO,x.remote);
+  if(JSON.stringify(m)!==JSON.stringify(WHO)){WHO=m;try{saveWho()}catch(e){}whoUI()}
+  const same=whoIds().every(k=>x.remote&&x.remote.l[k]&&x.remote.l[k][1]>=WHO.l[k][1]);
+  if(!GHT||same||(!x.remote&&!whoMany()&&!WHO.l["1"][1]))return;
+  const r=await ghPut(whoPath(),JSON.stringify(WHO),x.sha,"使う人の一覧の同期");
+  if(!r.ok){if(r.status===409&&!retry)return syncWho(true);throw ghErr(r,"使う人の一覧の書き込み")}}
 function merge(remote){const before=JSON.stringify(LOG),merged=mergeLog(LOG,remote),after=JSON.stringify(merged);
-  if(after!==before){LOG=Object.assign({p:{},f:{},tests:{}},merged);try{localStorage.setItem("pp-log",after)}catch(x){}
+  if(after!==before){LOG=Object.assign({p:{},f:{},tests:{}},merged);try{localStorage.setItem(UK("pp-log"),after)}catch(x){}
     if(SS)SS=(LOG.ss||[]).find(x=>x.ts===SS.ts)||SS} /* 練習中に合わせた時は、続きを新しい方の記録に書く */
   return after!==before}
 /* 2026-12-22 までの日ごとの記録の補い：以前は「練習1回分」を60回までしか残しておらず、多く弾いた日は一部が欠けていた。
    同期の履歴から数え直した日ごとの時間と回数（合言葉で暗号化した log-fix.json）を1度だけ合わせる。最後の日は、履歴より後に弾いた分を足す */
-async function logFix(){try{if(localStorage.getItem("pp-fix")==="2")return false;const r=await fetch("log-fix.json");if(!r.ok)return false;const e=await r.json();let F;
+async function logFix(){try{if(UID!=="1"||localStorage.getItem("pp-fix")==="2")return false;const r=await fetch("log-fix.json");if(!r.ok)return false;const e=await r.json();let F;
     try{F=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.iv)},SY.key,b64(e.data))))}catch(x){return false}
     const y=F.d[F.day];for(const x of (LOG.ss||[]))if(x.d===F.day&&x.ts>F.cut&&(x.sec||x.n)){const v=y[x.id]=y[x.id]||[0,0];v[0]+=x.sec||0;v[1]+=x.n||0}
     const ch=merge({d:F.d,ss:F.ss,cr:F.cr});localStorage.setItem("pp-fix","2");return ch}catch(e){return false}}
@@ -1226,7 +1266,8 @@ async function syncPull(){if(!await syncKeys())return false;
   const x=await ghRead();SY.at=x.at;SY.has=!!x.remote;const m1=merge(x.remote),m2=await logFix(),ch=m1||m2;
   const rs=x.remote?JSON.stringify(mergeLog(x.remote,null)):"";
   if(GHT&&(!x.remote||JSON.stringify(mergeLog(x.remote,LOG))!==rs))await ghWrite(x.sha);else SY.lastHash=JSON.stringify(LOG);
-  okSay();return ch}
+  let we=null;try{await syncWho()}catch(e){we=e}
+  okSay();if(we)syncSay(SY.msg+"。使う人の一覧だけは合わせられませんでした（"+we.message+"）");return ch}
 function syncRun(fn){if(!PASS)return Promise.resolve(false);if(SY.busy)return SY.busy.then(()=>syncRun(fn));
   SY.busy=fn().catch(e=>{syncSay("他の端末との同期ができませんでした（"+((e&&e.message)||e)+"）。記録はこの端末に残っています。");return false}).finally(()=>{SY.busy=null});return SY.busy}
 /* 練習中は書き込みを3分にまとめる。練習を止めた時・画面を閉じた時はすぐ書く */
@@ -1240,6 +1281,35 @@ const ghUI=()=>{$("ghst").textContent=GHT?"（この端末は設定済み）":"�
 $("ghsave").onclick=()=>{const v=$("ghtok").value.trim();if(!v){syncSay("合鍵を貼ってから「保存」を押してください。");return}
   GHT=v;try{localStorage.setItem("pp-gh",v)}catch(e){}$("ghtok").value="";ghUI();syncSay("同期しています…");syncRun(async()=>{SY.lastHash="";const ch=await syncPull();if(ch)afterSync();return ch})};
 $("ghdel").onclick=()=>{GHT="";try{localStorage.removeItem("pp-gh")}catch(e){}ghUI();syncSay("この端末の合鍵を消しました。記録は見るだけになります。")};
+/* 使う人の画面：選ぶ・追加する・名前を変える */
+let whoEd=null; /* 名前を変えている人の id。null なら追加 */
+function whoUI(){$("whob").textContent=WHO.l[UID][0]||(whoMany()?"1人目":"使う人");$("whob").setAttribute("aria-label","使う人："+whoName(UID)+"。押すと切り替え");
+  document.querySelectorAll(".whon").forEach(e=>e.textContent=whoMany()?"（"+whoName(UID)+"）":"");if(!$("whoov").hidden)drawWho()}
+function drawWho(){const box=$("whobody");box.textContent="";
+  for(const id of whoIds()){const r=document.createElement("div");r.className="p";const n=document.createElement("button"),e=document.createElement("button");
+    n.className="n";n.textContent=whoName(id)+(id===UID?"（いま使っている人）":"");n.setAttribute("aria-current",id===UID);n.onclick=()=>whoGo(id);
+    e.textContent="名前を変える";e.setAttribute("aria-label",whoName(id)+"の名前を変える");e.onclick=()=>{whoForm(id);$("whoname").focus()};r.append(n,e);box.appendChild(r)}}
+function whoForm(id){whoEd=id;$("whoname").value=id?WHO.l[id][0]:"";$("whoname").placeholder=id?"新しい名前":"追加する人の名前";$("whoname").setAttribute("aria-label",$("whoname").placeholder);
+  $("whook").textContent=id?"変える":"追加";$("whocan").hidden=!id;$("whomsg").textContent=""}
+/* 今の人の記録を保存し終えてから、その人のデータで開き直す */
+let whoBusy=false;
+async function whoGo(id){if(whoBusy)return;if(id===UID){$("whoov").hidden=true;return}
+  whoBusy=true;$("whomsg").textContent=whoName(id)+"に切り替えています…";stopAll();freeEnd();
+  if(SY.dirty)await Promise.race([syncRun(syncPush),new Promise(r=>setTimeout(r,5000))]);
+  try{localStorage.setItem("pp-user",id)}catch(e){whoBusy=false;$("whomsg").textContent="この端末に保存できないため、切り替えられませんでした。";return}
+  location.reload()}
+$("whob").onclick=()=>{stopAll();whoForm(null);drawWho();$("whoov").hidden=false};
+$("whoclose").onclick=()=>{$("whoov").hidden=true};
+$("whoov").onclick=e=>{if(e.target===$("whoov"))$("whoov").hidden=true};
+$("whocan").onclick=()=>whoForm(null);
+$("whoform").onsubmit=e=>{e.preventDefault();if(whoBusy)return;const v=$("whoname").value.trim(),id=whoEd||Date.now().toString(36);
+  if(!v){$("whomsg").textContent="名前を入れてください。";return}
+  if(whoIds().some(k=>k!==id&&WHO.l[k][0]===v)){$("whomsg").textContent="同じ名前の人がいます。別の名前にしてください。";return}
+  const old=WHO;WHO={l:{...WHO.l,[id]:[v,Date.now()]}};try{saveWho()}catch(x){WHO=old;$("whomsg").textContent="この端末に保存できませんでした。";return}
+  const ed=whoEd;whoForm(null);whoUI();$("whoname").blur();
+  $("whomsg").textContent=(ed?"名前を変えました。":v+"を追加しました。名前を押すと切り替わります。")+(PASS&&!GHT?"この端末は見るだけなので、他の端末には伝わりません。":"");
+  if(GHT)syncRun(async()=>{if(await syncKeys())await syncWho();return false})};
+whoUI();
 function afterSync(){try{if(S)fgUpdate();if(!$("bookov").hidden)drawBook();if(!$("sumov").hidden)drawSum();if(CFG.lib==="book")refreshList().then(()=>{if(S)$("song").value=S.id})}catch(e){}}
 const today=ts=>{const d=ts?new Date(ts):new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const md=d=>{const a=d.split("-");return (+a[1])+"/"+(+a[2])};
@@ -1469,8 +1539,8 @@ function clearHot(){hotG.forEach(g=>g&&(g.textContent=""))}
    新しいまとめでは、いま練習している区間の小節の印だけ付け直し、ほかの区間の印は残す。
    1つの印：{k:"e"押し間違い|"r"リズム|"s"詰まり, m:小節(0から), b:拍, i:番号, h:"R"|"L"|null（片手だけの間違い）,
    c:その時に練習していた手 "R"|"L"|"B", v:その時の速さ（楽譜の何倍の時間をかけていたか。リズムだけ）} */
-let HOT={};try{HOT=JSON.parse(localStorage.getItem("pp-hot")||"{}")||{}}catch(e){HOT={}}
-const saveHot=()=>{try{localStorage.setItem("pp-hot",JSON.stringify(HOT))}catch(e){}};
+let HOT={};try{HOT=JSON.parse(localStorage.getItem(UK("pp-hot"))||"{}")||{}}catch(e){HOT={}}
+const saveHot=()=>{try{localStorage.setItem(UK("pp-hot"),JSON.stringify(HOT))}catch(e){}};
 function drawHot(){clearHot();if(!S)return;
   for(const x of (HOT[S.id]||[])){const m=x.m,M=S.M[m],r=hotG[rowOf[m]];if(!M||!r)continue;const gx=anchorsX(m,x.b);
     if(x.k==="s")svg("rect",{"data-m":m,class:"st",x:gx-34,y:M[2]+4,width:24,height:Math.max(0,M[3]-M[2]-8),rx:8},r);
@@ -2531,7 +2601,7 @@ const KN={r:"リズムのくずれ",b:"拍のずれ",s:"音を短く切った",l
 const titleOf=id=>(CAT[id]&&CAT[id].title)||(MEM[id]&&MEM[id].title)||(LIST.find(x=>x.id===id)||{}).title||id;
 const HNM={B:"両手",R:"右手",L:"左手"};
 function logText(){const lim=new Date(Date.now()-14*864e5),limD=lim.getFullYear()+"-"+String(lim.getMonth()+1).padStart(2,"0")+"-"+String(lim.getDate()).padStart(2,"0");
-  const out=[`ピアノ練習の記録（${md(today())}まで・最近14日）`];
+  const out=[`ピアノ練習の記録（${whoMany()?whoName(UID)+"・":""}${md(today())}まで・最近14日）`];
   const ss=(LOG.ss||[]).filter(x=>x.d>=limD).slice(-25).reverse();
   if(ss.length){out.push("","■ 最近の練習（新しい順）");
     for(const x of ss){const k=Object.keys(KN).filter(q=>x[q]).map(q=>KN[q]+x[q]).join("・");
