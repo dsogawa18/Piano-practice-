@@ -298,6 +298,14 @@ aside h2{margin:0;font-size:17px}
   #score{padding:6px 8px 50vh}
   #keys{height:80px}
 }
+/* 横置きのiPad：2段が全部見えるように、上下のボタンの列を低くして楽譜の場所を広げる */
+@media (min-width:901px) and (min-height:521px) and (max-height:900px) and (orientation:landscape){
+  .bar{padding:4px 14px;row-gap:4px}
+  .bottom{padding-bottom:max(4px,env(safe-area-inset-bottom))}
+  .bar button,.bar select{min-height:38px}
+  .status{font-size:13px;padding:1px 16px}
+  #score{padding-top:6px}
+}
 @media (prefers-reduced-motion:reduce){.row{transition:none}}
 </style>
 </head>
@@ -808,8 +816,16 @@ async function choose(id){
 function showWelcome(){S=null;N=0;const sc=$("score");sc.innerHTML=`<div class="welcome"><h2>曲データを読み込んでください</h2>
 <p>楽譜は公開せず、合言葉で鍵をかけてあります。下のボタンから合言葉を入れて読み込んでください。読み込んだ曲はこの端末の中に保存されます。</p>
 <button class="pri" id="add2">曲を読み込む</button></div>`;$("add2").onclick=openAdd;say("曲データがまだありません。")}
-function sizeRows(){if(!S)return;const w=(rowEls[0]&&rowEls[0].parentNode.clientWidth)||0;if(!w)return;for(const el of rowEls)el.style.height=(w*(+el.dataset.h)/S.W)+"px"}
+/* 横置き（スマホを除く）では、続く2段がいつも全部見えるように、入りきらない曲は楽譜の幅を少し狭める。小さくなりすぎないよう 7割まで */
+const wideView=matchMedia("(min-width:901px) and (min-height:521px) and (orientation:landscape)");
+function fitWidth(){const pp=rowEls[0].parentNode;pp.style.maxWidth="";const w=pp.clientWidth;if(!w||!wideView.matches)return w;
+  const h=rowEls.map(e=>+e.dataset.h);let mx=h[0];for(let i=1;i<h.length;i++)mx=Math.max(mx,h[i-1]+h[i]);
+  const f=Math.floor(Math.max(w*.7,Math.min(w,($("score").clientHeight-PAIRGAP*2)*S.W/mx)));if(f<w)pp.style.maxWidth=f+"px";return Math.min(f,w)}
+const PAIRGAP=4;
+function sizeRows(){if(!S||!rowEls[0])return;const w=fitWidth();if(!w)return;for(const el of rowEls)el.style.height=(w*(+el.dataset.h)/S.W)+"px"}
 window.addEventListener("resize",()=>{sizeRows()});
+/* ボタンの列や練習の案内が出て楽譜の場所の高さが変わったら、合わせ直して今の段を見せる */
+{let ph=0;if(window.ResizeObserver)new ResizeObserver(()=>{const h=$("score").clientHeight;if(h===ph)return;ph=h;if(!S||!rowEls[0]||!wideView.matches)return;fgKeep(()=>{});if((practicing||demoOn)&&curRow>=0)scrollToRow(curRow)}).observe($("score"))}
 let tapState=0;
 $("score").addEventListener("click",e=>{if(fgTap(e)||hotTap(e))return;const m=+(e.target.closest("rect.m")||{dataset:{}}).dataset.m;if(!m||!S)return;
   if(DR){say("提案の練習中です。区間を選び直す時は「元の練習に戻る」を押してください。");return}
@@ -1059,7 +1075,9 @@ let cursor=null,cursor2=null,nextTag=null,nowTag=null,curRow=-1,nowM=-1,nextM=-1
 function scrollToRow(k,soft){const el=rowEls[Math.max(0,k-1)],tg=rowEls[k];if(!el)return;const sc=$("score");
   const sr=sc.getBoundingClientRect();
   if(soft&&tg){const r=tg.getBoundingClientRect();if(r.top>=sr.top&&r.bottom<=sr.bottom)return}
-  const top=el.getBoundingClientRect().top-sr.top+sc.scrollTop-8;
+  /* 前の段から3段が入る時は前の段から、入らない時は今の段と次の段が全部見えるように今の段から見せる */
+  const nx=rowEls[k+1],three=!tg||(nx||tg).getBoundingClientRect().bottom-el.getBoundingClientRect().top+PAIRGAP*2<=sr.height;
+  const wide=wideView.matches,top=(wide&&!three?tg:el).getBoundingClientRect().top-sr.top+sc.scrollTop-(wide?PAIRGAP:8);
   sc.scrollTo({top:Math.max(0,top),behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})}
 /* 帯：hx={R:x,L:x}（弾く手だけ）。右手は上の段、左手は下の段に、それぞれの音符の位置で出す */
 function band(el,x,y,h){el.setAttribute("x",x-14);el.setAttribute("y",y);el.setAttribute("height",Math.max(0,h));el.setAttribute("visibility","visible")}
