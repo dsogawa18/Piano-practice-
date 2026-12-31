@@ -307,6 +307,13 @@ aside h2{margin:0;font-size:17px}
   #score{padding-top:6px}
 }
 @media (min-width:901px) and (max-width:1110px) and (min-height:521px) and (orientation:landscape){header .lab{display:none}header.bar{column-gap:6px}header.bar button{padding:0 10px}}
+/* iPad横の練習中：止めるまで使わないボタンをたたんで、前・今・次の3段が入る高さを作る */
+@media (min-width:901px) and (min-height:521px) and (orientation:landscape){
+  body.playing .bottom{display:none}
+  body.playing header.bar{flex-wrap:nowrap}
+  body.playing header.bar>*:not(#songb):not(#song):not(#go):not(#mtseg):not(#hotb):not(#midi){display:none}
+  body.playing #midi{order:9}
+}
 @media (prefers-reduced-motion:reduce){.row{transition:none}}
 </style>
 </head>
@@ -818,16 +825,27 @@ async function choose(id){
 function showWelcome(){S=null;N=0;const sc=$("score");sc.innerHTML=`<div class="welcome"><h2>曲データを読み込んでください</h2>
 <p>楽譜は公開せず、合言葉で鍵をかけてあります。下のボタンから合言葉を入れて読み込んでください。読み込んだ曲はこの端末の中に保存されます。</p>
 <button class="pri" id="add2">曲を読み込む</button></div>`;$("add2").onclick=openAdd;say("曲データがまだありません。")}
-/* 横置き（スマホを除く）では、続く2段がいつも全部見えるように、入りきらない曲は楽譜の幅を少し狭める。小さくなりすぎないよう 7割まで */
+/* iPad横：練習中は前・今・次の3段が全部見える大きさにする。3段だと元の幅の ROW3 倍より小さくなる曲は、
+   見にくくならないように今・次の2段が見える大きさにする（7割まで）。
+   練習を始めた時に大きさが変わらないよう、止まっている時も練習中の高さで決める */
 const wideView=matchMedia("(min-width:901px) and (min-height:521px) and (orientation:landscape)");
+const ROW3=.85;let row3=false;
+const baseH=()=>rowEls.map((e,i)=>rowBox[i]?rowBox[i][1]:+e.dataset.h);
+const maxRun=(h,n)=>{let m=0;for(let i=0;i<h.length;i++)m=Math.max(m,h.slice(i,i+n).reduce((a,b)=>a+b,0));return m};
+function playH(){const s=$("score").clientHeight;if(document.body.classList.contains("playing"))return s;
+  const hd=document.querySelector("header"),cs=getComputedStyle(hd);
+  return s+document.querySelector(".bottom").offsetHeight+hd.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-$("mtseg").offsetHeight}
 function fitWidth(){const pp=rowEls[0].parentNode;pp.style.maxWidth="";const w=pp.clientWidth;if(!w||!wideView.matches)return w;
-  const h=rowEls.map(e=>+e.dataset.h);let mx=h[0];for(let i=1;i<h.length;i++)mx=Math.max(mx,h[i-1]+h[i]);
-  const f=Math.floor(Math.max(w*.7,Math.min(w,($("score").clientHeight-PAIRGAP*2)*S.W/mx)));if(f<w)pp.style.maxWidth=f+"px";return Math.min(f,w)}
+  const h=baseH(),H=(playH()-PAIRGAP*2)*S.W,f3=H/maxRun(h,3);row3=f3>=w*ROW3;
+  const f=Math.floor(Math.max(w*.7,Math.min(w,row3?f3:H/maxRun(h,2))));if(f<w)pp.style.maxWidth=f+"px";return Math.min(f,w)}
 const PAIRGAP=4;
-/* 前の段から見せてよいか：iPad横は続く3段、そのほかは続く2段が、曲のどこでも入る時だけ。
-   反復の途中で「つまずく所」の印（高さ44）が付いて段が高くなっても変わらないように、その分を見込む */
-function fromPrev(k){const h=rowEls.map((e,i)=>rowBox[i]?rowBox[i][1]:+e.dataset.h),w=rowEls[0].parentNode.clientWidth,n=wideView.matches?3:2;let m=0;for(let i=0;i<h.length;i++)m=Math.max(m,h.slice(i,i+n).reduce((a,b)=>a+b,0));const sum=a=>a.reduce((x,y)=>x+y,0)*w/S.W+(n>2?PAIRGAP*2:16),H=$("score").clientHeight;
-  return (m+44)*w/S.W+(n>2?PAIRGAP*2:16)<=H&&sum(rowEls.slice(Math.max(0,k-1),k-1+n).map(e=>+e.dataset.h))<=H}
+/* 段kを見せる時、前の段から見せてよいか。iPad横の練習中は曲ごとに決まる。止まっている時は、入れば前の段から。
+   そのほかの画面は、続く2段が曲のどこでも入る時だけ（つまずく所の印の高さ44も見込む） */
+function fromPrev(k){const H=$("score").clientHeight,w=rowEls[0].parentNode.clientWidth;
+  if(wideView.matches)return practicing?row3:rowEls.slice(Math.max(0,k-1),k+2).reduce((a,e)=>a+ +e.dataset.h,0)*w/S.W+PAIRGAP*2<=H;
+  return (maxRun(baseH(),2)+44)*w/S.W+16<=H&&rowEls.slice(Math.max(0,k-1),k+1).reduce((a,e)=>a+ +e.dataset.h,0)*w/S.W+16<=H}
+/* 練習中の画面に切り替える。番号の札は、段の高さが途中で変わらないように止めてから出す */
+function playUI(on){document.body.classList.toggle("playing",on);if(S&&rowEls[0]&&wideView.matches)fgKeep(drawHot)}
 function sizeRows(){if(!S||!rowEls[0])return;const w=fitWidth();if(!w)return;for(const el of rowEls)el.style.height=(w*(+el.dataset.h)/S.W)+"px"}
 window.addEventListener("resize",()=>{sizeRows()});
 /* ボタンの列や練習の案内が出て楽譜の場所の高さが変わったら、合わせ直して今の段を見せる */
@@ -1435,7 +1453,7 @@ function startPractice(){
   if(UP)clearTimeout(UP.tm); /* 通した直後に止めて始め直した時、前の回の待ちで途中からやり直しにならないように */
   if(!S){say("先に曲を読み込んでください。");return}
   if(!G.length){say("この区間には弾く音がありません。");return}
-  freeEnd();stopDemo();build();clearMarks();practicing=true;pass=1;errStat={};rhStat={};stStat={};actT=now();act=0;ssStart();resetPass(0);
+  freeEnd();stopDemo();build();clearMarks();practicing=true;playUI(true);pass=1;errStat={};rhStat={};stStat={};actT=now();act=0;ssStart();resetPass(0);
   if(curRow>=0)scrollToRow(curRow); /* 1回目から、2回目以降と同じ位置にそろえる */
   $("go").textContent="■ 練習を止める";$("go").classList.add("on");
 }
@@ -1453,7 +1471,7 @@ function resetPass(startIdx){
 }
 function nextMeasure(m){const i=seq.indexOf(m);return i>=0&&i+1<seq.length?seq[i+1]:-1}
 function stopPractice(msg){if(!practicing)return;logPass(false);actTick();actFlush();saveLog();SS=null;setTimeout(syncNow,500);
-  practicing=false;waiting=false;cancelAnimationFrame(raf);if(testing)endTest(false);
+  practicing=false;waiting=false;cancelAnimationFrame(raf);playUI(false);if(testing)endTest(false);
   $("go").textContent="● 練習開始";$("go").classList.remove("on");showIdle();if(msg)say(msg)}
 $("go").onclick=()=>practicing?stopPractice("練習を止めました。"):startPractice();
 let curPh=0;
@@ -1578,7 +1596,7 @@ function drawHot(){clearHot();if(!S)return;
   /* 番号の札：段の一番上に白い帯を足して並べ（コード名・指番号・小節番号と重ならない）、その所まで点線でつなぐ。
      重なる時は右へずらす。五線の外に置くので、小節を選ぶ操作とは重ならない。提案の練習の間は出さない */
   const u=S.W/1240,w=60*u,h=32*u,lane=44*u,end=[];
-  rowBox.forEach(([top,ht],k)=>{rowEls[k].setAttribute("viewBox",`0 ${top} ${S.W} ${ht}`);rowEls[k].dataset.h=ht});if(DR||CFG.hotOff)return;
+  rowBox.forEach(([top,ht],k)=>{rowEls[k].setAttribute("viewBox",`0 ${top} ${S.W} ${ht}`);rowEls[k].dataset.h=ht});if(DR||CFG.hotOff||(practicing&&wideView.matches))return;
   for(const x of (HOT[S.id]||[]).filter(x=>S.M[x.m]).sort((p,q)=>p.m-q.m||p.b-q.b)){const k=rowOf[x.m],M=S.M[x.m],r=hotG[k];if(!r||!rowBox[k])continue;
     const [top,ht]=rowBox[k],y0=top-lane+5*u;
     if(end[k]==null){end[k]=0;rowEls[k].setAttribute("viewBox",`0 ${top-lane} ${S.W} ${ht+lane}`);rowEls[k].dataset.h=ht+lane;svg("rect",{class:"gap2",x:0,y:top-lane,width:S.W,height:lane},r)}
@@ -2669,7 +2687,7 @@ $("kl").onclick=()=>{kbase=Math.max(12,kbase-12);drawKeys()};$("kr").onclick=()=
 $("kbb").onclick=()=>{const on=$("kbd").hidden;$("kbd").hidden=!on;$("kbb").setAttribute("aria-pressed",on);if(on)drawKeys()};
 window.addEventListener("resize",()=>{if(!$("kbd").hidden)drawKeys()});
 setTimeout(()=>{try{initMIDI()}catch(e){}},300);
-window.PP={up:()=>UP,wu:()=>WU,wuPlan:k=>wuPlan(k),hot:x=>{if(x){HOT[S.id]=x;fgKeep(drawHot)}return HOT[S.id]},drill:()=>DR,plan:x=>drillPlan(x),flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,st:()=>stStat,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,geo:()=>GEO[S.id],S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,fg:()=>FG,fga:()=>FGA,dq:()=>dq};
+window.PP={row3:()=>row3,up:()=>UP,wu:()=>WU,wuPlan:k=>wuPlan(k),hot:x=>{if(x){HOT[S.id]=x;fgKeep(drawHot)}return HOT[S.id]},drill:()=>DR,plan:x=>drillPlan(x),flats:()=>FLATM.map(x=>x?"b":"#").join(""),noteOn:(p,t)=>noteOn(p,t??now()),noteOff:(p,t)=>noteOff(p,t??now()),pedal:(on,t)=>pedal(on,t??now()),midi:(d,t)=>onMidi({data:d,timeStamp:(t??now())*1000}),log:()=>LOG,st:()=>stStat,rh:()=>rhStat,logText:()=>logText(),next:()=>nextPlan(),merge:(a,b)=>mergeLog(a,b),rows:()=>ROWS,ink:()=>INK,geo:()=>GEO[S.id],S:()=>S,state:()=>({gi,practicing,pass,G:G.length,from,to}),groups:()=>G.map(g=>({m:g.m,beat:g.beat,t:g.t,ps:g.notes.map(n=>n.p),ds:g.notes.map(n=>n.d),hs:g.notes.map(n=>n.hand),orn:g.orn.map(n=>({p:n.p,hand:n.hand,k:n.k,s:n.s})),tr:g.tr,ar:g.ar,gl:!!g.gl})),orn:()=>ORN,fg:()=>FG,fga:()=>FGA,dq:()=>dq};
 
 /* 起動 */
 (async()=>{try{db=await openDB()}catch(e){db=null}await loadCatalog();if(PASS)await Promise.race([syncRun(syncPull),new Promise(r=>setTimeout(r,4000))]);await refreshList();
