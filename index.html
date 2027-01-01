@@ -1129,6 +1129,12 @@ function showIdle(){if(!S)return;curRow=-1;setPos(-1,0,seq[0]??from-1)}
 let seq=[],G=[],segT=[],total=0,plen=4;
 let TOV=null; /* テスト中のテンポ（♩＝） */
 const spbAt=m=>{let b=S.tempo[0][1];for(const [i,v] of S.tempo){if(i<=m)b=v;else break}const o=TOV||(mode==="tempo"&&!demoB&&mtBase());return 60/b*(o?S.tempo[0][1]/o:1)};
+/* 小節の途中の速さの変化。S.tin=[[小節,拍,♩],…]：その拍から小節の終わりまでその速さ。tIn=小節の頭から拍までの秒、bIn=その逆、spbIn=その拍での1拍の秒 */
+const bpmOf=m=>{let b=S.tempo[0][1];for(const [i,v] of S.tempo){if(i<=m)b=v;else break}return b};
+const tinOf=m=>S.tin.filter(x=>x[0]===m).sort((a,b)=>a[1]-b[1]);
+const tIn=(m,beat)=>{const s=spbAt(m);if(!S.tin)return beat*s;let t=0,p=0,k=1;for(const x of tinOf(m)){if(x[1]>=beat)break;t+=(x[1]-p)*s*k;p=x[1];k=bpmOf(m)/x[2]}return t+(beat-p)*s*k};
+const bIn=(m,sec)=>{const s=spbAt(m);if(!S.tin)return sec/s;let t=0,p=0,k=1;for(const x of tinOf(m)){const e=t+(x[1]-p)*s*k;if(e>=sec)break;t=e;p=x[1];k=bpmOf(m)/x[2]}return p+(sec-t)/(s*k)};
+const spbIn=(m,beat)=>{const s=spbAt(m);if(!S.tin)return s;let r=s;for(const x of tinOf(m))if(x[1]<=beat+1e-6)r=s*bpmOf(m)/x[2];return r};
 function build(){
   if(!S)return;const whole=from===1&&to===N&&!DR;
   seq=[];if(whole&&S.order)seq=S.order.slice();else for(let m=from-1;m<=to-1;m++)seq.push(m);
@@ -1141,8 +1147,8 @@ function build(){
       const all=by[k],hx={};if(all.some(n=>n.hand==="R"))hx.R=handX(m,beat,0);if(all.some(n=>n.hand==="L"))hx.L=handX(m,beat,1);
       /* 同じ高さの音が楽譜に2つ重なっていても（2声部・両手で同じ音）、鍵盤は1つなので1音として扱う */
       const notes=all.filter((n,i)=>all.findIndex(x=>x.p===n.p)===i);for(const n of notes)n.d=Math.max(...all.filter(x=>x.p===n.p).map(x=>x.d));
-      G.push(ornOf({si,m,beat,bt:bt+beat,t:t+beat*spb,x:anchorsX(m,beat),hx,notes}))});
-    t+=S.M[m][4]*spb;bt+=S.M[m][4]});
+      G.push(ornOf({si,m,beat,bt:bt+beat,t:t+tIn(m,beat),x:anchorsX(m,beat),hx,notes}))});
+    t+=tIn(m,S.M[m][4]);bt+=S.M[m][4]});
   segT.push(t);total=t;if(DR)drillCut();glissG(hf);featG();
   plen=seq.length<=4?seq.length:4;mtUI();
 }
@@ -1895,7 +1901,7 @@ function tick(){if(!practicing||waiting)return;
     gi++;checkPhrase()}
   if(st>total+w&&gi>=G.length){finishPass();return}
   let si=0;while(si<seq.length-1&&st>=segT[si+1])si++;
-  const m=seq[si],beat=Math.max(0,(st-segT[si])/spbAt(m));setPos(m,anchorsX(m,beat),seq[si+1]??-1);
+  const m=seq[si],beat=Math.max(0,bIn(m,st-segT[si]));setPos(m,anchorsX(m,beat),seq[si+1]??-1);
   raf=requestAnimationFrame(tick)}
 
 /* ---------- ゆるめ：音の長さ ----------
@@ -1905,7 +1911,7 @@ function noteLengths(P,k0){const out=[],tn=now();
   for(const g of P){const i=G.indexOf(g),nx=G[i+1];
     if(nx&&nx.first!=null&&(nx._stop||nx.first-g.first>Math.max(1.0,3*(nx.t-g.t)*k0)))continue;
     const spb=spbAt(g.m)*(g._k||k0);
-    for(const n of g.notes){if(n.st!==1||n.on==null||!(n.d>0))continue;const exp=n.d*spb;
+    for(const n of g.notes){if(n.st!==1||n.on==null||!(n.d>0))continue;const exp=(tIn(g.m,g.beat+n.d)-tIn(g.m,g.beat))*(g._k||k0);
       let end=n.off;if(end==null){if(downN[n.p]!==n)continue;end=tn;if(end-n.on<exp+Math.max(.5*spb,.2))continue}
       if(pedalAt(n.on,Math.max(end,n.on+exp)))continue;
       const act=end-n.on;
@@ -2143,7 +2149,7 @@ async function startDemo(){if(!S)return;stopPractice();const dr=DR,di=DR&&DR.i;
   if(dr!==DR||(DR&&DR.i!==di))return;
   demoB=true;build();const T0=DR?DR.t0:0,hv=CFG.hand==="B"?-1:CFG.hand==="L"?1:0;dq=[];
   seq.forEach((m,i)=>{const spb=spbAt(m);for(const n of S.N[m]){if(hv>=0&&n[3]!==hv)continue;if(n[4]&&i>0&&seq[i-1]===m-1)continue;
-    const tt=segT[i]+n[0]*spb;if(tt>=total||tt<T0-1e-3)continue;if(dq.some(q=>q.p===n[2]&&Math.abs(q.t-tt)<1e-6))continue;dq.push({t:tt,dur:Math.min(n[1]*spb,total-tt),p:n[2],v:n[5]!=null?n[5]:.65,i,h:n[3],b:n[0]})}});
+    const tt=segT[i]+tIn(m,n[0]);if(tt>=total||tt<T0-1e-3)continue;if(dq.some(q=>q.p===n[2]&&Math.abs(q.t-tt)<1e-6))continue;dq.push({t:tt,dur:Math.min(tIn(m,n[0]+n[1])-tIn(m,n[0]),total-tt),p:n[2],v:n[5]!=null?n[5]:.65,i,h:n[3],b:n[0]})}});
   ornDemo(hv);
   dq.sort((a,b)=>a.t-b.t);dqi=0;dt0=ctx.currentTime+.15-T0+Math.max(0,T0-(dq.length?dq[0].t:T0));demoOn=true;$("demo").textContent="■ 止める";
   say(`${from===1&&to===N?"全体":from+"〜"+to+"小節"}のお手本を${DR?"ゆっくり":""}${{R:"右手",L:"左手",B:"両手"}[CFG.hand]}で再生中`);
@@ -2151,7 +2157,7 @@ async function startDemo(){if(!S)return;stopPractice();const dr=DR,di=DR&&DR.i;
 /* お手本の装飾音：前打音は拍の直前に、トリルは2つの音を交互に、アルペジオは下から順に、グリッサンドは白鍵を続けて鳴らす */
 function ornDemo(hv){const E=ORN[S.id]||[],add=[];
   seq.forEach((m,i)=>{for(const e of E){if(e[1]!==m)continue;const [k,,b,h]=e;if(hv>=0&&h!==hv&&h!==2)continue;
-    const L=dq.filter(q=>q.i===i&&Math.abs(q.b-b)<1e-6&&(h===2||q.h===h));if(!L.length)continue;const T=segT[i]+b*spbAt(m),v=L[0].v;
+    const L=dq.filter(q=>q.i===i&&Math.abs(q.b-b)<1e-6&&(h===2||q.h===h));if(!L.length)continue;const T=segT[i]+tIn(m,b),v=L[0].v;
     if(k==="g"){const n=e[4].length,st=Math.min(ORN_STEP,.4*spbAt(m)/n);e[4].forEach((c,j)=>c.forEach(p=>add.push({t:T-(n-j)*st,dur:st*1.1,p,v:v*.85})))}
     else if(k==="a")L.sort((x,y)=>x.p-y.p).forEach((q,j)=>{const d=Math.min(j*.035,q.dur*.5);q.t+=d;q.dur-=d});
     else if(k==="t"||k==="p"){const q=L.find(q=>q.p===e[4]);if(!q)continue;const g=G.find(g=>g.si===i&&Math.abs(g.beat-b)<1e-3),tr=g&&g.tr.find(x=>x[0]===e[4]);
@@ -2164,7 +2170,7 @@ function ornDemo(hv){const E=ORN[S.id]||[],add=[];
 function pump(){const ah=ctx.currentTime+.25;while(dqi<dq.length&&dt0+dq[dqi].t<=ah){const e=dq[dqi++];voice(e.p,dt0+e.t,e.dur,e.v)}}
 function dtick(){if(!demoOn)return;const st=ctx.currentTime-dt0;if(st>total+.3){stopDemo();if(DR&&!DR.done){startPractice();return}say("お手本の再生が終わりました。");return}
   let si=0;while(si<seq.length-1&&st>=segT[si+1]-1e-3)si++;const m=seq[si];
-  setPos(m,anchorsX(m,Math.max(0,(st-segT[si])/spbAt(m))),seq[si+1]??-1);draf=requestAnimationFrame(dtick)}
+  setPos(m,anchorsX(m,Math.max(0,bIn(m,st-segT[si]))),seq[si+1]??-1);draf=requestAnimationFrame(dtick)}
 function stopDemo(){if(!demoOn)return;demoOn=demoB=false;clearInterval(dtimer);cancelAnimationFrame(draf);$("demo").textContent="▶ お手本";
   const t=ctx.currentTime;for(const v of live){try{v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,.05);v.s.stop(t+.3)}catch(e){}}showIdle()}
 $("demo").onclick=()=>demoOn?stopDemo():startDemo();
@@ -2217,12 +2223,12 @@ function mtRetime(head){if(!MT.on||MT.q)return;const f=mtDrop(),l=MT.sch[MT.sch.
 const mtSynced=()=>practicing&&mode==="tempo"&&!waiting;
 /* 「テンポで」の最初の音：鳴っている拍とのずれが小さければ、鳴っている拍の方に楽譜を合わせる（ずれの秒数を返す） */
 function mtSnap(g,t){if(!MT.on||MT.q||MT.quiet)return 0;let l=null;for(const x of MT.sch)if(x.main)l=x;if(!l)return 0;
-  const {u}=mtGrid(g.m),spb=spbAt(g.m),P=u*spb;let d=(t-((g.beat+mtLead(g.m))%u)*spb-l.t)%P;if(d>P/2)d-=P;if(d<-P/2)d+=P;
+  const {u}=mtGrid(g.m),spb=spbIn(g.m,g.beat),P=u*spb;let d=(t-((g.beat+mtLead(g.m))%u)*spb-l.t)%P;if(d>P/2)d-=P;if(d<-P/2)d+=P;
   return Math.abs(d)<=Math.min(P*.25,win()*.8)?d:0}
 /* 楽譜の拍に合わせた刻みの一覧を作り、いまの所から鳴らす */
 function mtSync(){if(!MT.on||MT.quiet)return;mtDrop();MT.q=[];let k=0,G=null;
   seq.forEach((m,si)=>{G=mtGrid(m);const ld=mtLead(m),len=S.M[m][4],spb=spbAt(m);k=Math.ceil(ld/G.st-1e-6);
-    for(;k*G.st-ld<len-1e-6;k++)MT.q.push({t:t0+segT[si]+(k*G.st-ld)*spb,k:k>=G.bar&&!mtCfg().s?k%G.bar||G.sub:k,G})}); /* 拍子より長い小節（余った拍）には頭の音を付けない */
+    for(;k*G.st-ld<len-1e-6;k++)MT.q.push({t:t0+segT[si]+tIn(m,k*G.st-ld),k:k>=G.bar&&!mtCfg().s?k%G.bar||G.sub:k,G})}); /* 拍子より長い小節（余った拍）には頭の音を付けない */
   MT.end={t:t0+segT[seq.length],k:k%G.bar};
   const l=MT.sch[MT.sch.length-1],gap=.4*mtGrid().st*spbAt(seq[0]),n0=now();MT.qi=MT.q.findIndex(x=>x.t>=n0-.03&&!(l&&x.t-l.t<gap));if(MT.qi<0)MT.qi=MT.q.length;mtPump()}
 function mtPump(){if(!MT.on||!ctx||!S||!seq.length)return;
