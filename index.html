@@ -2101,14 +2101,31 @@ const SAMP=[];for(let o=1;o<=7;o++)for(const [n,pc] of [["C",0],["Ds",3],["Fs",6
 const AC=window.AudioContext||window.webkitAudioContext;let ctx=null;const buf={};let raw=null;
 const rawP=Promise.all(SAMP.map(async([n,mm])=>{const r=await fetch("samples/"+n+".mp3");if(!r.ok)throw 0;return [mm,await r.arrayBuffer()]})).then(a=>{raw=a}).catch(()=>{});
 let master=null,limN=null,smpP=null;
-function openCtx(){if(ctx)return;try{ctx=new AC({latencyHint:"playback"})}catch(e){ctx=new AC()}
+/* 端末の都合で音の出口が止まったままになることがある（アプリを裏に回した後や、ほかのアプリが音を使った後など）。
+   そのままではボタンを押しても何も鳴らないので、止まっているのを見つけたら、次にボタンを押した時に出口を作り直す。
+   作り直しはボタンを押したその場でしかできない（端末の決まり） */
+let ctxBad=false,ctxT=-1,ctxAdv=0,ctxBorn=0;
+setInterval(()=>{if(ctx&&ctx.currentTime!==ctxT){ctxT=ctx.currentTime;ctxAdv=performance.now()}},400);
+const ctxStuck=()=>ctx.state==="closed"||(ctx.state==="running"&&!document.hidden&&performance.now()-ctxBorn>3000&&performance.now()-ctxAdv>2500);
+function dropCtx(){try{stopDemo()}catch(e){}const on=MT.on;try{mtStop()}catch(e){}if(on)setTimeout(()=>{if(!MT.on&&S)mtStart()},0);const o=ctx;ctx=null;ctxBad=false;master=limN=smpP=null;for(const k in buf)delete buf[k];live.length=0;
+  MT.g=MT.b=null;MT.sch=[];MT.off=null;try{o.close().catch(()=>{})}catch(e){}}
+/* 押してから少し待っても音の出口が動いていなければ、次に押した時に作り直す印を付ける */
+function ctxWatch(msg){const c=ctx,t=c.currentTime;setTimeout(()=>{if(c!==ctx||document.hidden)return;if(c.state==="running"&&c.currentTime!==t)return;
+  ctxBad=true;if(msg){mtStop();say("音を出せませんでした。もう一度押すと、音を用意し直します。")}},900)}
+function openCtx(){if(ctx&&(ctxBad||ctxStuck()))dropCtx();if(ctx)return;try{ctx=new AC({latencyHint:"playback"})}catch(e){ctx=new AC()}
+    ctxBorn=ctxAdv=performance.now();ctxT=-1;
+    /* iPad・iPhone：消音モードでも鳴るように、音楽を流すアプリと同じ扱いにしてもらう */
+    try{if(navigator.audioSession)navigator.audioSession.type="playback"}catch(e){}
     /* 音が重なっても割れないように、全体の音量を下げてコンプレッサーを通す */
     const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.knee.value=10;comp.ratio.value=6;comp.attack.value=.003;comp.release.value=.2;
     /* 最後にリミッターを通して、どれだけ音が重なっても0dBを超えない（超えるとバリバリというノイズになる） */
     const lim=ctx.createDynamicsCompressor();lim.threshold.value=-3;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.001;lim.release.value=.1;limN=lim;
     master=ctx.createGain();master.gain.value=.35;master.connect(comp).connect(lim).connect(ctx.destination);
     smpP=rawP.then(()=>raw&&Promise.all(raw.map(([mm,ab])=>new Promise(res=>ctx.decodeAudioData(ab.slice(0),b=>{buf[mm]=b;res()},()=>res())))))}
-async function ensureAudio(){openCtx();const r=ctx.state!=="running"?ctx.resume():null;await smpP;await r}
+async function ensureAudio(){openCtx();const c=ctx,r=c.state!=="running"?c.resume():null;if(r)r.catch(()=>{});ctxWatch(false);await smpP;
+  /* 再開の返事がいつまでも来ない端末がある。待ち続けずに、動いていなければ次に押した時に作り直す */
+  if(r)await Promise.race([r.catch(()=>{}),new Promise(f=>setTimeout(f,800))]);
+  if(c!==ctx)throw new Error("ctx");if(c.state!=="running"){ctxBad=true;throw new Error("ctx "+c.state)}}
 const live=[];
 function voice(p,t,dur,vel){let k=null,bd=99;for(const q in buf){const d=Math.abs(p-q);if(d<bd){bd=d;k=+q}}if(k==null)return;
   const s=ctx.createBufferSource();s.buffer=buf[k];s.playbackRate.value=Math.pow(2,(p-k)/12);
@@ -2122,7 +2139,7 @@ function voice(p,t,dur,vel){let k=null,bd=99;for(const q in buf){const d=Math.ab
 /* ---------- お手本 ---------- */
 let demoOn=false,demoB=false,dq=[],dqi=0,dt0=0,dtimer=0,draf=0;
 async function startDemo(){if(!S)return;stopPractice();const dr=DR,di=DR&&DR.i;
-  try{await ensureAudio()}catch(e){say("音を出せませんでした。もう一度押してください。");return}
+  try{await ensureAudio()}catch(e){say("音を出せませんでした。もう一度押すと、音を用意し直します。");return}
   if(dr!==DR||(DR&&DR.i!==di))return;
   demoB=true;build();const T0=DR?DR.t0:0,hv=CFG.hand==="B"?-1:CFG.hand==="L"?1:0;dq=[];
   seq.forEach((m,i)=>{const spb=spbAt(m);for(const n of S.N[m]){if(hv>=0&&n[3]!==hv)continue;if(n[4]&&i>0&&seq[i-1]===m-1)continue;
@@ -2220,6 +2237,7 @@ function mtPump(){if(!MT.on||!ctx||!S||!seq.length)return;
   while(MT.t<=ah){mtClick(MT.t,MT.k,G);MT.t+=st;MT.k++}}
 function mtStart(){if(!S){say("先に曲を読み込んでください。");return}
   try{openCtx();if(ctx.state!=="running")ctx.resume().catch(()=>{})}catch(e){say("音を出せませんでした。もう一度押してください。");return}
+  ctxWatch(true);if(statusEl.textContent.startsWith("音を出せませんでした"))say("");
   if(!MT.g){MT.g=ctx.createGain();MT.g.connect(limN)}MT.g.gain.value=mtVol();
   MT.on=true;MT.q=null;MT.sch=[];MT.off=null;MT.quiet=true;clearInterval(MT.timer);MT.timer=setInterval(mtPump,25);
   if(mtSynced()){MT.quiet=false;mtClock();mtSync()}else mtPump();mtUI()}
